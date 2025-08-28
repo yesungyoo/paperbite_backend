@@ -1,6 +1,6 @@
-package dddan.paper_summary.controller;
+package dddan.paper_summary.storage.controller;
 
-import dddan.paper_summary.storage.ObjectStorageService;
+import dddan.paper_summary.storage.service.ObjectStorageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -11,6 +11,7 @@ import java.util.Map;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/upload")
+
 public class UploadController {
 
     private final ObjectStorageService objectStorageService;
@@ -26,4 +27,5 @@ public class UploadController {
             return ResponseEntity.internalServerError().body("업로드 실패: " + e.getMessage());
         }
     }
+
 }
