@@ -201,9 +201,9 @@ public class ParseService implements ParseUseCase {
 			byte[] bytes = readBytes(localPath);
 			int index = seq.getAndIncrement();
 
-			// ⚠️ ObjectStorageService가 figure를 JPG로 올린다는 정책이면 hint도 jpg로 통일
+			// 그림 추출기가 PNG로 저장하므로 저장 경로도 png로 통일
 			String pathHint = String.format(
-				"papers/%s/figures/figure-%03d.jpg",
+				"papers/%s/figures/figure-%03d.png",
 				paperIdForStorage, index
 			);
 
