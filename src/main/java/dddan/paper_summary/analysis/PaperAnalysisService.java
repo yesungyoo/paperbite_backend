@@ -1,0 +1,88 @@
+package dddan.paper_summary.analysis;
+
+import dddan.paper_summary.ai.client.AiClient;
+import dddan.paper_summary.ai.client.AiClientException;
+import dddan.paper_summary.ai.dto.AiAnalyzeResponse;
+import dddan.paper_summary.ai.dto.AiRequestDto;
+import dddan.paper_summary.ai.mapper.AiRequestMapper;
+import dddan.paper_summary.parse.domain.ParseUseCase;
+import dddan.paper_summary.parse.domain.model.PaperRef;
+import dddan.paper_summary.parse.domain.model.ParseResult;
+import dddan.paper_summary.parse.dto.SectionResultDto;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/**
+ * 논문 분석 흐름을 조율하는 상위 서비스
+ * - 파싱(ParseUseCase) → AI 요청 변환(AiRequestMapper) → AI 분석(AiClient)
+ * - 파싱 서비스는 파싱만, AI 클라이언트는 통신만 담당하고 흐름은 여기서 묶는다.
+ * - AI 호출이 실패해도 파싱 결과는 버리지 않고 aiError로 이유를 함께 반환한다.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class PaperAnalysisService {
+
+	private final ParseUseCase parseUseCase;
+	private final AiClient aiClient;
+
+	public Result analyze(PaperRef ref, String title) {
+		// AI 서버는 paper_id가 필수 - 아직 Paper 엔티티가 없어 분석 요청마다 ID를 만든다
+		// TODO: Paper 엔티티 도입 후 DB ID로 대체
+		String analysisId = UUID.randomUUID().toString();
+
+		// 1) 파싱
+		ParseResult parseResult = parseUseCase.parse(ref);
+		if (!parseResult.isSuccess()) {
+			log.warn("[ANALYSIS] analysisId={} parse failed, skip AI: {}",
+				analysisId, parseResult.getErrorMessage());
+			return new Result(analysisId, parseResult, null,
+				"파싱 실패로 AI 분석을 건너뜀: " + parseResult.getErrorMessage());
+		}
+
+		// 2) AI 요청 변환
+		String tableOfContents = parseResult.getSections().stream()
+			.map(SectionResultDto::getTitle)
+			.collect(Collectors.joining("\n"));
+
+		AiRequestDto aiRequest = AiRequestMapper.toAiRequest(
+			analysisId,
+			title,
+			tableOfContents,
+			List.of(),                    // TODO: 수식 페이지 추출 연결 후 채움 (M15)
+			parseResult.getSections(),
+			parseResult.getTables(),
+			parseResult.getFigures()
+		);
+
+		// 3) AI 분석
+		try {
+			AiAnalyzeResponse aiResult = aiClient.sendSectionRequest(aiRequest);
+			return new Result(analysisId, parseResult, aiResult, null);
+
+		} catch (AiClientException e) {
+			log.warn("[ANALYSIS] analysisId={} AI failed: {}", analysisId, e.getMessage());
+			return new Result(analysisId, parseResult, null, e.getMessage());
+		}
+	}
+
+	/**
+	 * 분석 결과
+	 *
+	 * @param analysisId  분석 요청 ID (AI 서버에 paper_id로 전달)
+	 * @param parseResult 파싱 결과
+	 * @param aiResult    AI 분석 결과 (실패 시 null)
+	 * @param aiError     AI 분석 실패 사유 (성공 시 null)
+	 */
+	public record Result(
+		String analysisId,
+		ParseResult parseResult,
+		AiAnalyzeResponse aiResult,
+		String aiError
+	) {}
+}
