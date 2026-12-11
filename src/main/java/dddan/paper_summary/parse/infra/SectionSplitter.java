@@ -25,7 +25,8 @@ public final class SectionSplitter {
 	private static final Pattern TOP_LEVEL_HEADER_PATTERN =
 		Pattern.compile("^\\s*(\\d+)\\s*(?:[\\.:\\)]\\s*)?\\s+(.+?)\\s*$");
 
-
+	/** 섹션 번호 상한 (연도 등 큰 숫자를 헤더로 오인하지 않도록) */
+	private static final int MAX_SECTION_NO = 100;
 
 	/**
 	 *  목차 점선 리더 + 페이지 번호 라인 제거
@@ -120,6 +121,11 @@ public final class SectionSplitter {
 				try {
 					headerNo = Integer.parseInt(m.group(1));
 				} catch (NumberFormatException e) {
+					continue;
+				}
+
+				// (4) 연도 등 큰 숫자 제외 ("2014) methods. ..." 같은 줄) - Detector와 동일
+				if (headerNo >= MAX_SECTION_NO) {
 					continue;
 				}
 

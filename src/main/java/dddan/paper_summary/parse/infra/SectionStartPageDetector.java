@@ -25,6 +25,9 @@ public final class SectionStartPageDetector {
 	private static final Pattern TOP_LEVEL_HEADER_PATTERN =
 		Pattern.compile("^\\s*(\\d+)\\s*(?:[\\.:\\)]\\s*)?\\s+(.+?)\\s*$");
 
+	/** 섹션 번호 상한 (SectionSplitter와 동일) */
+	private static final int MAX_SECTION_NO = 100;
+
 	private static final Pattern TOC_DOTS_PAGE_PATTERN =
 		Pattern.compile(
 			"^\\s*(?:\\d+(?:\\.\\d+)*|[A-Z]|Appendix\\s+[A-Z])\\s+.+?\\.{2,}\\s*\\d+\\s*$",
@@ -108,6 +111,9 @@ public final class SectionStartPageDetector {
 
 					try {
 						headerNo = Integer.parseInt(headerNoStr);
+
+						// (4) 연도 등 큰 숫자 제외 - Splitter와 동일
+						if (headerNo >= MAX_SECTION_NO) continue;
 
 						// Splitter와 동일한 증가 규칙
 						// - 첫 헤더는 1만 허용
