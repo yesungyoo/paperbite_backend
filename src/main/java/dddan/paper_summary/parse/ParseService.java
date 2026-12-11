@@ -1,16 +1,8 @@
 package dddan.paper_summary.parse;
 
-import dddan.paper_summary.ai.client.AiClient;
-import dddan.paper_summary.ai.dto.AiFullTextRequest;
-import dddan.paper_summary.ai.dto.AiRequestDto;
-import dddan.paper_summary.ai.mapper.AiFullTextMapper;
-import dddan.paper_summary.ai.mapper.AiRequestMapper;
-import dddan.paper_summary.arxiv.dto.ArxivPaperDto;
-
 import dddan.paper_summary.parse.domain.*;
 import dddan.paper_summary.parse.domain.error.DomainException;
 import dddan.paper_summary.parse.domain.model.*;
-import dddan.paper_summary.parse.dto.SectionResultDto;
 
 import dddan.paper_summary.parse.infra.SectionOrderFiller;
 import dddan.paper_summary.parse.infra.SectionStartPageDetector;
@@ -36,6 +28,7 @@ import java.util.stream.Collectors;
  * - ParseService는 저장소 구현(GCS 등)을 몰라야 한다.
  * - 업로드/URL 생성은 AssetStorage(store)가 담당한다.
  * - ParseResult에는 외부 접근 가능한 URL이 들어간다(버킷 public 전제).
+ * - AI 분석 등 후속 흐름은 상위 서비스(PaperAnalysisService)가 조율한다.   ← 이 줄 추가
  */
 @Service
 @RequiredArgsConstructor
@@ -49,8 +42,6 @@ public class ParseService implements ParseUseCase {
 	private final FigureExtractor figureExtractor;
 	private final SectionTextExtractor sectionTextExtractor;
 
-	private final AiFullTextMapper aiFullTextMapper;
-	private final AiClient aiClient;
 
 	@Override
 	public ParseResult parse(PaperRef ref) {
@@ -137,36 +128,6 @@ public class ParseService implements ParseUseCase {
 			log.error("[PARSE] paperId={} failed: {}", ref.getPaperId(), e.getMessage(), e);
 			return ParseResult.error(ref.getPaperId(), e.getMessage());
 		}
-	}
-
-	public void parseAndSendToAI(ArxivPaperDto paper,
-		List<String> formulaPageUrls,
-		PaperRef ref) {
-
-		ParseResult result = parse(ref);
-		if (!result.isSuccess()) return;
-
-		String paperId = paper.getArxivId();
-		String title = paper.getTitle();
-
-		String toc = result.getSections().stream()
-			.map(SectionResultDto::getTitle)
-			.collect(Collectors.joining("\n"));
-
-		AiRequestDto sectionRequest = AiRequestMapper.toAiRequest(
-			paperId,
-			title,
-			toc,
-			formulaPageUrls,
-			result.getSections(),
-			result.getTables(),
-			result.getFigures()
-		);
-
-		AiFullTextRequest fullTextRequest = aiFullTextMapper.toFullText(paper, result);
-
-		aiClient.sendSectionRequest(sectionRequest);
-		aiClient.sendFullTextRequest(fullTextRequest);
 	}
 
 	// =========================
