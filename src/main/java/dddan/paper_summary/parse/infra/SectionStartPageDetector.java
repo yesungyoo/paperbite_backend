@@ -28,6 +28,13 @@ public final class SectionStartPageDetector {
 	/** 섹션 번호 상한 (SectionSplitter와 동일) */
 	private static final int MAX_SECTION_NO = 100;
 
+	/** 섹션 번호 최대 증가 폭 (SectionSplitter와 동일) */
+	private static final int MAX_SECTION_GAP = 2;
+
+	/** 숫자만으로 된 단어 (SectionSplitter와 동일) */
+	private static final Pattern NUMERIC_TOKEN_PATTERN =
+		Pattern.compile("\\d+(\\.\\d+)?%?");
+
 	private static final Pattern TOC_DOTS_PAGE_PATTERN =
 		Pattern.compile(
 			"^\\s*(?:\\d+(?:\\.\\d+)*|[A-Z]|Appendix\\s+[A-Z])\\s+.+?\\.{2,}\\s*\\d+\\s*$",
@@ -109,6 +116,9 @@ public final class SectionStartPageDetector {
 					// (3) 제목은 글자로 시작해야 함 (표의 숫자 행 "16 32 32 4.91" 제외) - Splitter와 동일
 					if (!Character.isLetter(headerTitle.charAt(0))) continue;
 
+					// (5) 숫자만으로 된 단어가 있으면 제외 ("layers 27.94 27.88") - Splitter와 동일
+					if (hasNumericToken(headerTitle)) continue;
+
 					try {
 						headerNo = Integer.parseInt(headerNoStr);
 
@@ -117,11 +127,12 @@ public final class SectionStartPageDetector {
 
 						// Splitter와 동일한 증가 규칙
 						// - 첫 헤더는 1만 허용
-						// - 이후는 이전 번호보다 크면 인정
+						// - 이후는 이전 번호보다 크고, 최대 +2까지만 인정
 						if (lastAcceptedSectionNo == null) {
 							isValidTopHeader = (headerNo == 1);
 						} else {
-							isValidTopHeader = (headerNo > lastAcceptedSectionNo);
+							isValidTopHeader = headerNo > lastAcceptedSectionNo
+								&& headerNo <= lastAcceptedSectionNo + MAX_SECTION_GAP;
 						}
 					} catch (NumberFormatException ignore) {
 						// 숫자가 너무 길면 헤더 후보에서 제외
@@ -152,5 +163,13 @@ public final class SectionStartPageDetector {
 		}
 
 		return result;
+	}
+
+	/** 제목에 숫자만으로 된 단어가 하나라도 있으면 true (SectionSplitter와 동일) */
+	private static boolean hasNumericToken(String title) {
+		for (String token : title.split("\\s+")) {
+			if (NUMERIC_TOKEN_PATTERN.matcher(token).matches()) return true;
+		}
+		return false;
 	}
 }

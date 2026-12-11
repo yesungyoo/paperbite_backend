@@ -28,6 +28,13 @@ public final class SectionSplitter {
 	/** 섹션 번호 상한 (연도 등 큰 숫자를 헤더로 오인하지 않도록) */
 	private static final int MAX_SECTION_NO = 100;
 
+	/** 섹션 번호 최대 증가 폭 (헤더 하나를 놓쳐도 이어갈 수 있도록 +2까지 허용) */
+	private static final int MAX_SECTION_GAP = 2;
+
+	/** 숫자만으로 된 단어 (예: "27.94", "5", "80%") */
+	private static final Pattern NUMERIC_TOKEN_PATTERN =
+		Pattern.compile("\\d+(\\.\\d+)?%?");
+
 	/**
 	 *  목차 점선 리더 + 페이지 번호 라인 제거
 	 * 예)
@@ -117,6 +124,11 @@ public final class SectionSplitter {
 					continue;
 				}
 
+				// (5) 숫자만으로 된 단어가 있으면 제외 ("layers 27.94 27.88", "plain-20 5") - Detector와 동일
+				if (hasNumericToken(headerTitle)) {
+					continue;
+				}
+
 				// 숫자가 너무 길면 parseInt 오버플로 → 헤더 후보에서 제외 (Detector와 동일)
 				try {
 					headerNo = Integer.parseInt(m.group(1));
@@ -130,13 +142,14 @@ public final class SectionSplitter {
 				}
 
 				// 핵심 규칙:
-				// - 첫 섹션은 보통 1부터 시작(최소 1 허용)
-				// - 섹션 번호는 단조 증가(이전보다 커야 함)
-				//   => 본문 리스트의 "1 ..., 2 ..." 같은 반복 번호를 헤더로 오인 방지
+				// - 첫 섹션은 1만 허용
+				// - 이후는 이전 번호보다 크고, 최대 +2까지만 인정
+				//   => 본문 리스트/표 행/캡션의 숫자를 헤더로 오인 방지
 				if (lastAcceptedSectionNo == null) {
-					isValidTopHeader = (headerNo == 1);   // 첫 헤더는 1만 허용(필요하면 1~2 허용으로 완화 가능)
+					isValidTopHeader = (headerNo == 1);
 				} else {
-					isValidTopHeader = (headerNo > lastAcceptedSectionNo);
+					isValidTopHeader = headerNo > lastAcceptedSectionNo
+						&& headerNo <= lastAcceptedSectionNo + MAX_SECTION_GAP;
 				}
 			}
 
@@ -199,5 +212,13 @@ public final class SectionSplitter {
 		}
 
 		return sections;
+	}
+
+	/** 제목에 숫자만으로 된 단어가 하나라도 있으면 true */
+	private static boolean hasNumericToken(String title) {
+		for (String token : title.split("\\s+")) {
+			if (NUMERIC_TOKEN_PATTERN.matcher(token).matches()) return true;
+		}
+		return false;
 	}
 }
