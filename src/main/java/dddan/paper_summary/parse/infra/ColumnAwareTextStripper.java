@@ -19,6 +19,7 @@ import java.util.*;
  *
  * ⚠ 줄을 먼저 합친 뒤 컬럼을 나누면 같은 높이의 좌/우 텍스트가 한 줄로 섞인다.
  *   반드시 "컬럼 분리 → 컬럼 안에서 줄 합치기" 순서를 지킨다.
+ * ⚠ 목차처럼 오른쪽에 페이지 번호/점선만 있는 페이지는 2단으로 보지 않는다.
  */
 public class ColumnAwareTextStripper extends PDFTextStripper {
 
@@ -26,6 +27,7 @@ public class ColumnAwareTextStripper extends PDFTextStripper {
 	private static final float CENTER_MARGIN = 2.0f;        // 가운데를 "가로지른다"고 볼 여유
 	private static final int MIN_ROWS_FOR_COLUMN_CHECK = 8; // 행이 너무 적으면 1단 취급
 	private static final int MIN_ROWS_PER_COLUMN = 3;       // 각 컬럼에 최소 이만큼 행이 있어야 2단
+	private static final int MIN_LETTERS_PER_COLUMN_ROW = 5; // 컬럼 행으로 인정할 최소 글자 수
 
 	// 텍스트 조각(보통 단어 단위)
 	private record Chunk(float y, float xStart, float xEnd, String text) {}
@@ -99,15 +101,17 @@ public class ColumnAwareTextStripper extends PDFTextStripper {
 			if (spans) {
 				fullCount++;
 			} else {
-				if (row.chunks.stream().anyMatch(c -> isLeft(c, mid))) leftOnlyRows++;
-				if (row.chunks.stream().anyMatch(c -> !isLeft(c, mid))) rightOnlyRows++;
+				// 글자가 충분히 있는 쪽만 "컬럼 행"으로 센다
+				// (목차의 페이지 번호·점선 리더처럼 숫자/기호만 있는 쪽은 컬럼으로 보지 않음)
+				if (letterCount(row.chunks, true, mid) >= MIN_LETTERS_PER_COLUMN_ROW) leftOnlyRows++;
+				if (letterCount(row.chunks, false, mid) >= MIN_LETTERS_PER_COLUMN_ROW) rightOnlyRows++;
 			}
 		}
 
 		// 2단 판단:
 		// - 행이 충분히 많고
 		// - 가운데를 가로지르는 행이 절반 미만이며
-		// - 왼쪽/오른쪽 컬럼 모두 일정 개수 이상의 행이 있을 때
+		// - 왼쪽/오른쪽 컬럼 모두 글자가 있는 행이 일정 개수 이상일 때
 		boolean twoColumn = rows.size() >= MIN_ROWS_FOR_COLUMN_CHECK
 			&& fullCount < rows.size() * 0.5f
 			&& leftOnlyRows >= MIN_ROWS_PER_COLUMN
@@ -156,6 +160,20 @@ public class ColumnAwareTextStripper extends PDFTextStripper {
 
 	private boolean isLeft(Chunk c, float mid) {
 		return (c.xStart() + c.xEnd()) / 2f < mid;
+	}
+
+	/**
+	 * 행에서 왼쪽(left=true) 또는 오른쪽(left=false) 조각들의 영문자 개수를 센다.
+	 */
+	private int letterCount(List<Chunk> chunks, boolean left, float mid) {
+		int count = 0;
+		for (Chunk c : chunks) {
+			if (isLeft(c, mid) != left) continue;
+			for (char ch : c.text().toCharArray()) {
+				if (Character.isLetter(ch)) count++;
+			}
+		}
+		return count;
 	}
 
 	private void flushOneColumn(List<Row> rows) throws IOException {
