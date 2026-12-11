@@ -25,7 +25,7 @@ public class GcsAssetStorageAdapter implements AssetStorage {
 
     private final ObjectStorageService objectStorageService;
 
-    @Value("${paperbite.bucket-name}")
+	@Value("${paperbite.gcs.bucket-name}")
     private String bucketName;
 
     // public URL base
