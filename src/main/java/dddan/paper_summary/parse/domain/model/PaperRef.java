@@ -10,12 +10,13 @@ import lombok.*;
  * - ParseUseCase 및 각 Extractor(Text / Table / Figure / Formula)의 공통 입력으로 사용된다
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 @AllArgsConstructor
 @NoArgsConstructor
 public class PaperRef {
-    private Long paperId;
-    private String filename;
-    private InputStreamSupplier inputStreamSupplier; // 파일은 필요 시에만 오픈(지연)
-    private String localPath; // 로컬 파일 경로
+	private Long paperId;
+	private String filename;
+	private InputStreamSupplier inputStreamSupplier; // 파일은 필요 시에만 오픈(지연)
+	private String localPath; // 로컬 파일 경로
+	private String workDir;   // 추출 중간 파일을 쓸 요청별 작업 폴더 (ParseService가 생성·삭제)
 }
