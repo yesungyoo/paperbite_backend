@@ -67,7 +67,7 @@ public class GcsAssetStorageAdapter implements AssetStorage {
 				objectName = objectStorageService.uploadPageImage(bytes, paperId, index);
 
 			} else if (lower.contains("/figures/")) {
-				// figure 업로드 (현재 서비스는 jpg로 저장함)
+				// figure 업로드 (PNG로 저장)
 				objectName = objectStorageService.uploadGeneralImage(bytes, paperId, index);
 
 			} else {
@@ -85,12 +85,12 @@ public class GcsAssetStorageAdapter implements AssetStorage {
 	}
 
 	private String toPublicUrl(String objectName) {
-		// objectName: papers/xxx/figures/figure-001.jpg
+		// objectName: papers/xxx/figures/figure-001.png
 		return GCS_PUBLIC_BASE + bucketName + "/" + objectName;
 	}
 
 	/**
-	 * pathHint 예: papers/{paperId}/figures/figure-003.jpg
+	 * pathHint 예: papers/{paperId}/figures/figure-003.png
 	 */
 	private String extractPaperId(String pathHint) {
 		Matcher m = PAPER_ID_PATTERN.matcher(pathHint);
@@ -102,7 +102,7 @@ public class GcsAssetStorageAdapter implements AssetStorage {
 	}
 
 	/**
-	 * pathHint 예: .../figure-003.jpg, .../table-12.csv, .../page-001.png
+	 * pathHint 예: .../figure-003.png, .../table-12.csv, .../page-001.png
 	 *  - 마지막 "-숫자.확장자" 형태에서 숫자 추출
 	 * 형식이 다르면 1로 폴백
 	 */
