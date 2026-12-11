@@ -42,3 +42,8 @@ src/main/resources/properties/env.properties
 ### GCP service account keys ###
 /secrets/
 /secrets/*.json
+
+### 파싱 결과물 / 다운로드 PDF ###
+/tmp/
+/pdf-pages/
+/pdfs/
