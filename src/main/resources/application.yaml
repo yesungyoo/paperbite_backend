@@ -12,5 +12,9 @@ flask:
   base-url: ${FLASK_BASE_URL:http://127.0.0.1:5001}
 
 paperbite:
+  storage:
+    type: ${PAPERBITE_STORAGE_TYPE:local}   # local | gcs
+    local:
+      base-dir: local-storage
   gcs:
     bucket-name: paperbite

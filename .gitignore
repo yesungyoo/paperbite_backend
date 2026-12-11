@@ -47,3 +47,4 @@ src/main/resources/properties/env.properties
 /tmp/
 /pdf-pages/
 /pdfs/
+/local-storage/
