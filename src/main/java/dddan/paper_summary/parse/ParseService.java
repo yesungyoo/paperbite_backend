@@ -16,11 +16,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * 논문 PDF 파싱을 담당하는 Application Service
@@ -28,7 +30,8 @@ import java.util.stream.Collectors;
  * - ParseService는 저장소 구현(GCS 등)을 몰라야 한다.
  * - 업로드/URL 생성은 AssetStorage(store)가 담당한다.
  * - ParseResult에는 외부 접근 가능한 URL이 들어간다(버킷 public 전제).
- * - AI 분석 등 후속 흐름은 상위 서비스(PaperAnalysisService)가 조율한다.   ← 이 줄 추가
+ * - 추출 중간 파일은 요청별 작업 폴더에 쓰고, 업로드가 끝나면 삭제한다.
+ * - AI 분석 등 후속 흐름은 상위 서비스(PaperAnalysisService)가 조율한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -42,11 +45,32 @@ public class ParseService implements ParseUseCase {
 	private final FigureExtractor figureExtractor;
 	private final SectionTextExtractor sectionTextExtractor;
 
-
 	@Override
 	public ParseResult parse(PaperRef ref) {
+		// 요청별 작업 폴더 생성 (동시 요청끼리 중간 파일이 섞이지 않도록)
+		Path workDir;
 		try {
-			// 1) 추출 (tablePath/imagePath는 우선 로컬 경로)
+			workDir = Files.createTempDirectory("paperbite-parse-");
+		} catch (IOException e) {
+			log.error("[PARSE] paperId={} workDir create failed: {}", ref.getPaperId(), e.getMessage(), e);
+			return ParseResult.error(ref.getPaperId(), "WORKDIR_CREATE_FAILED: " + e.getMessage());
+		}
+
+		PaperRef workRef = ref.toBuilder()
+			.workDir(workDir.toString())
+			.build();
+
+		try {
+			return doParse(workRef);
+		} finally {
+			// 업로드까지 끝났으므로 중간 파일(그림 PNG, 표 CSV) 삭제
+			deleteRecursively(workDir);
+		}
+	}
+
+	private ParseResult doParse(PaperRef ref) {
+		try {
+			// 1) 추출 (tablePath/imagePath는 우선 작업 폴더 경로)
 			TextAsset text = textExtractor.extract(ref);
 			List<SectionAsset> sections = sectionTextExtractor.extract(ref);
 			List<TableAsset> tables = tableExtractor.extract(ref);
@@ -212,6 +236,26 @@ public class ParseService implements ParseUseCase {
 			return Files.readAllBytes(Path.of(localPath));
 		} catch (IOException e) {
 			throw new UncheckedIOException("Failed to read local file: " + localPath, e);
+		}
+	}
+
+	/**
+	 * 작업 폴더를 하위 파일까지 삭제한다. 실패해도 파싱 결과에는 영향 없이 경고만 남긴다.
+	 */
+	private void deleteRecursively(Path dir) {
+		if (dir == null || !Files.exists(dir)) return;
+
+		try (Stream<Path> paths = Files.walk(dir)) {
+			paths.sorted(Comparator.reverseOrder())   // 파일 먼저, 폴더는 나중에
+				.forEach(p -> {
+					try {
+						Files.deleteIfExists(p);
+					} catch (IOException e) {
+						log.warn("[PARSE] temp file delete failed: {}", p, e);
+					}
+				});
+		} catch (IOException e) {
+			log.warn("[PARSE] workDir cleanup failed: {}", dir, e);
 		}
 	}
 

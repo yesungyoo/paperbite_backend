@@ -16,68 +16,63 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.*;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 @Component
 public class PdfboxFigureExtractor implements FigureExtractor {
 
-    @Override
-    public List<FigureAsset> extract(PaperRef ref) throws DomainException {
-        File pdf = PdfboxCommon.requireExistingPdf(ref);
-        List<FigureAsset> results = new ArrayList<>();
+	@Override
+	public List<FigureAsset> extract(PaperRef ref) throws DomainException {
+		File pdf = PdfboxCommon.requireExistingPdf(ref);
+		List<FigureAsset> results = new ArrayList<>();
 
-        // 출력 디렉터리
-        Path outDir = Paths.get("tmp", "figures", String.valueOf(ref.getPaperId()));
-        try {
-            Files.createDirectories(outDir);
-        } catch (IOException e) {
-            throw new DomainException("MKDIR_FAILED: " + outDir, e);
-        }
+		// 출력 디렉터리 (요청별 작업 폴더 아래 figures/)
+		Path outDir = PdfboxCommon.workDir(ref, "figures");
 
-        try (PDDocument doc = PdfboxCommon.open(pdf)) {
-            int pageIdx = 1;
-            int imgIdx = 1;
+		try (PDDocument doc = PdfboxCommon.open(pdf)) {
+			int pageIdx = 1;
+			int imgIdx = 1;
 
-            for (PDPage page : doc.getPages()) {
-                PDResources resources = page.getResources();
-                if (resources == null) {
-                    pageIdx++;
-                    continue;
-                }
+			for (PDPage page : doc.getPages()) {
+				PDResources resources = page.getResources();
+				if (resources == null) {
+					pageIdx++;
+					continue;
+				}
 
-                for (var name : resources.getXObjectNames()) {
-                    PDXObject xObject = resources.getXObject(name);
+				for (var name : resources.getXObjectNames()) {
+					PDXObject xObject = resources.getXObject(name);
 
-                    if (xObject instanceof PDImageXObject image) {
-                        BufferedImage bi = image.getImage();
-                        if (bi == null) continue;
+					if (xObject instanceof PDImageXObject image) {
+						BufferedImage bi = image.getImage();
+						if (bi == null) continue;
 
-                        // 너무 작은 아이콘/로고 필터(원하면 조정)
-                        if (bi.getWidth() < 80 || bi.getHeight() < 80) continue;
+						// 너무 작은 아이콘/로고 필터(원하면 조정)
+						if (bi.getWidth() < 80 || bi.getHeight() < 80) continue;
 
-                        String fileName = "p" + pageIdx + "_img" + (imgIdx++) + ".png";
-                        Path filePath = outDir.resolve(fileName);
+						String fileName = "p" + pageIdx + "_img" + (imgIdx++) + ".png";
+						Path filePath = outDir.resolve(fileName);
 
-                        ImageIO.write(bi, "png", filePath.toFile());
+						ImageIO.write(bi, "png", filePath.toFile());
 
-                        results.add(FigureAsset.builder()
-                                .paperId(ref.getPaperId())
-                                .pageNumber(pageIdx)
-                                .sectionOrder(0)
-                                .imagePath(filePath.toString())
-                                .build());
-                    }
-                }
+						results.add(FigureAsset.builder()
+							.paperId(ref.getPaperId())
+							.pageNumber(pageIdx)
+							.sectionOrder(0)
+							.imagePath(filePath.toString())
+							.build());
+					}
+				}
 
-                pageIdx++;
-            }
+				pageIdx++;
+			}
 
-            return results;
+			return results;
 
-        } catch (IOException e) {
-            throw new DomainException("PDF_FIGURE_EXTRACT_FAILED: " + e.getMessage(), e);
-        }
-    }
+		} catch (IOException e) {
+			throw new DomainException("PDF_FIGURE_EXTRACT_FAILED: " + e.getMessage(), e);
+		}
+	}
 }
