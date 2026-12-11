@@ -7,10 +7,6 @@ spring:
       max-file-size: 50MB
       max-request-size: 50MB
 
-flask:
-  url: https://easily-central-gar.ngrok-free.app/api/parse-formulas
-  base-url: ${FLASK_BASE_URL:http://127.0.0.1:5001}
-
 paperbite:
   storage:
     type: ${PAPERBITE_STORAGE_TYPE:local}   # local | gcs
@@ -18,3 +14,8 @@ paperbite:
       base-dir: local-storage
   gcs:
     bucket-name: paperbite
+  ai:
+    base-url: ${PAPERBITE_AI_BASE_URL:http://127.0.0.1:5000}
+    analyze-path: /analyze
+    connect-timeout: 5s
+    read-timeout: 10m   # 그림·수식마다 LLM을 순차 호출해서 오래 걸림
