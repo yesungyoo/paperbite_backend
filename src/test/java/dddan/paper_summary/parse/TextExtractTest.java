@@ -4,7 +4,7 @@ import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.domain.model.TextAsset;
 import dddan.paper_summary.parse.domain.model.SectionAsset;
 import dddan.paper_summary.parse.infra.PdfboxTextExtractor;
-import dddan.paper_summary.parse.infra.SectionSplitter;
+import dddan.paper_summary.parse.domain.section.SectionSplitter;
 
 import java.util.List;
 

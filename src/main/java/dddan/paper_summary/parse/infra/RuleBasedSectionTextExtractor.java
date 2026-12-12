@@ -6,6 +6,8 @@ import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.domain.model.SectionAsset;
 
 import dddan.paper_summary.parse.domain.model.TextAsset;
+import dddan.paper_summary.parse.domain.section.SectionSplitter;
+
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -17,7 +19,7 @@ import java.util.List;
  * - PDF를 다시 읽지 않고, TextExtractor 결과(fullText)를 받아 섹션 분리만 담당
  */
 @Component
-public class PdfboxSectionTextExtractor implements SectionTextExtractor {
+public class RuleBasedSectionTextExtractor implements SectionTextExtractor {
 
 
 	/**

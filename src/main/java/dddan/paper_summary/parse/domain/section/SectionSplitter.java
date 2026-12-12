@@ -1,4 +1,4 @@
-package dddan.paper_summary.parse.infra;
+package dddan.paper_summary.parse.domain.section;
 
 import dddan.paper_summary.parse.domain.model.SectionAsset;
 
