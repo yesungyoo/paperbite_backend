@@ -8,7 +8,8 @@ import dddan.paper_summary.ai.mapper.AiRequestMapper;
 import dddan.paper_summary.parse.domain.ParseUseCase;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.domain.model.ParseResult;
-import dddan.paper_summary.parse.dto.SectionResultDto;
+import dddan.paper_summary.parse.domain.model.SectionAsset;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -47,7 +48,7 @@ public class PaperAnalysisService {
 
 		// 2) AI 요청 변환
 		String tableOfContents = parseResult.getSections().stream()
-			.map(SectionResultDto::getTitle)
+			.map(SectionAsset::getTitle)
 			.collect(Collectors.joining("\n"));
 
 		AiRequestDto aiRequest = AiRequestMapper.toAiRequest(
