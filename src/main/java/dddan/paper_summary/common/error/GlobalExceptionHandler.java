@@ -2,9 +2,11 @@ package dddan.paper_summary.common.error;
 
 import dddan.paper_summary.parse.domain.error.DomainException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -22,10 +24,18 @@ import java.io.UncheckedIOException;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
 	// 컨트롤러에서 지정한 실패 (상태 코드·에러 코드를 그대로 사용)
 	@ExceptionHandler(ApiException.class)
 	public ResponseEntity<ApiErrorResponse> handleApi(ApiException e) {
 		return build(e.getStatus(), e.getCode(), e.getMessage());
+	}
+
+	// 요청 본문을 읽을 수 없음 (깨진 JSON 등), 파라미터 타입 불일치
+	@ExceptionHandler({HttpMessageNotReadableException.class, TypeMismatchException.class})
+	public ResponseEntity<ApiErrorResponse> handleInvalidRequest(Exception e) {
+		log.debug("[ERROR] invalid request: {}", e.getMessage());
+		return build(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "요청 형식이 올바르지 않습니다.");
 	}
 
 	// 업로드 파일이 설정된 최대 크기를 넘음
