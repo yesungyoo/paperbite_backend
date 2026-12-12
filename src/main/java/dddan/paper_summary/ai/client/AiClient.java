@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
@@ -67,6 +68,9 @@ public class AiClient {
 			// 연결 실패, 타임아웃
 			throw new AiClientException(
 				"AI 서버 연결 실패 (" + properties.baseUrl() + "): " + e.getMessage(), e);
+		}catch (RestClientException e) {
+			// 응답 본문을 읽지 못함 (JSON이 아닌 응답, 깨진 JSON 등)
+			throw new AiClientException("AI 서버 응답을 읽을 수 없음: " + e.getMessage(), e);
 		}
 	}
 
