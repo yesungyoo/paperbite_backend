@@ -31,7 +31,6 @@ configurations.all {
 
 repositories {
     mavenCentral()
-    maven { url 'https://jitpack.io' }
 }
 
 dependencies {
@@ -49,7 +48,7 @@ dependencies {
     implementation 'org.apache.pdfbox:pdfbox:2.0.30'
     implementation 'org.apache.pdfbox:pdfbox-tools:2.0.30'
     implementation 'org.apache.pdfbox:jbig2-imageio:3.0.4'
-    implementation 'com.github.tabulapdf:tabula-java:1.0.5'
+    implementation 'technology.tabula:tabula:1.0.5'
 
     // File IO / Utils
     implementation 'commons-io:commons-io:2.16.1'
