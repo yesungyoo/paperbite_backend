@@ -22,6 +22,11 @@ import java.io.UncheckedIOException;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+	// 컨트롤러에서 지정한 실패 (상태 코드·에러 코드를 그대로 사용)
+	@ExceptionHandler(ApiException.class)
+	public ResponseEntity<ApiErrorResponse> handleApi(ApiException e) {
+		return build(e.getStatus(), e.getCode(), e.getMessage());
+	}
 
 	// 업로드 파일이 설정된 최대 크기를 넘음
 	@ExceptionHandler(MaxUploadSizeExceededException.class)
