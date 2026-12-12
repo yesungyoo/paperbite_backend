@@ -10,6 +10,7 @@ import dddan.paper_summary.parse.domain.ParseUseCase;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.domain.model.ParseResult;
 import dddan.paper_summary.parse.domain.model.SectionAsset;
+import dddan.paper_summary.parse.domain.model.PageImageAsset;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -54,11 +55,15 @@ public class PaperAnalysisService {
 			.map(SectionAsset::getTitle)
 			.collect(Collectors.joining("\n"));
 
+		List<String> formulaPages = parseResult.getFormulaPages().stream()
+			.map(PageImageAsset::getImagePath)
+			.toList();
+
 		AiRequestDto aiRequest = AiRequestMapper.toAiRequest(
 			analysisId,
 			title,
 			tableOfContents,
-			List.of(),                    // TODO: 수식 페이지 추출 연결 후 채움
+			formulaPages,                 // 수식이 있는 페이지 이미지 경로
 			parseResult.getSections(),
 			parseResult.getTables(),
 			parseResult.getFigures()

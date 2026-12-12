@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
@@ -28,8 +29,8 @@ import java.util.stream.Stream;
  * 논문 PDF 파싱을 담당하는 Application Service
  * policy:
  * - ParseService는 저장소 구현(GCS 등)을 몰라야 한다.
- * - 업로드/URL 생성은 AssetStorage(store)가 담당한다.
- * - ParseResult에는 외부 접근 가능한 URL이 들어간다(버킷 public 전제).
+ * - 업로드/경로 생성은 AssetStorage(store)가 담당한다.
+ * - ParseResult에는 저장소가 반환한 경로가 들어간다(gcs: public URL, local: 저장 키 경로).
  * - 추출 중간 파일은 요청별 작업 폴더에 쓰고, 업로드가 끝나면 삭제한다.
  * - AI 분석 등 후속 흐름은 상위 서비스(PaperAnalysisService)가 조율한다.
  */
@@ -44,6 +45,8 @@ public class ParseService implements ParseUseCase {
 	private final TableExtractor tableExtractor;
 	private final FigureExtractor figureExtractor;
 	private final SectionTextExtractor sectionTextExtractor;
+	private final FormulaPageDetector formulaPageDetector; // 수식 페이지 탐지
+	private final PageImageExtractor pageImageExtractor;   // 페이지 이미지 렌더링
 
 	@Override
 	public ParseResult parse(PaperRef ref) {
@@ -63,7 +66,7 @@ public class ParseService implements ParseUseCase {
 		try {
 			return doParse(workRef);
 		} finally {
-			// 업로드까지 끝났으므로 중간 파일(그림 PNG, 표 CSV) 삭제
+			// 업로드까지 끝났으므로 중간 파일(그림·페이지 PNG, 표 CSV) 삭제
 			deleteRecursively(workDir);
 		}
 	}
@@ -76,12 +79,17 @@ public class ParseService implements ParseUseCase {
 			List<TableAsset> tables = tableExtractor.extract(ref);
 			List<FigureAsset> figures = figureExtractor.extract(ref);
 
-			log.info("[PARSE] paperId={} extracted: pages={}, sections={}, tables={}, figures={}",
+			// 수식 페이지를 찾아 그 페이지만 렌더링
+			Set<Integer> formulaPageNumbers = formulaPageDetector.detect(ref);
+			List<PageImageAsset> formulaPages = pageImageExtractor.render(ref, formulaPageNumbers);
+
+			log.info("[PARSE] paperId={} extracted: pages={}, sections={}, tables={}, figures={}, formulaPages={}",
 				ref.getPaperId(),
 				(text != null ? text.getPageCount() : -1),
 				(sections != null ? sections.size() : 0),
 				(tables != null ? tables.size() : 0),
-				(figures != null ? figures.size() : 0)
+				(figures != null ? figures.size() : 0),
+				formulaPageNumbers
 			);
 
 			// 2) 섹션 시작 페이지 탐지
@@ -120,33 +128,22 @@ public class ParseService implements ParseUseCase {
 				);
 			}
 
-			// ---- DEBUG: 미매핑(0) 카운트 ----
-			int unmappedTables = (mappedTables == null) ? 0 :
-				(int) mappedTables.stream().filter(t -> t.getSectionOrder() == 0).count();
-			int unmappedFigures = (mappedFigures == null) ? 0 :
-				(int) mappedFigures.stream().filter(f -> f.getSectionOrder() == 0).count();
-
-			if (unmappedTables > 0 || unmappedFigures > 0) {
-				log.warn("[MAP] paperId={} unmapped: tables(sectionOrder=0)={}, figures(sectionOrder=0)={}",
-					ref.getPaperId(), unmappedTables, unmappedFigures);
-			} else {
-				log.info("[MAP] paperId={} unmapped: none", ref.getPaperId());
-			}
-
-			// 4) 업로드 후 URL로 치환 ( 저장/URL 생성은 assetStorage.store()가 담당)
+			// 4) 업로드 후 저장소 경로로 치환 (저장/경로 생성은 assetStorage.store()가 담당)
 			String paperIdForStorage = resolveStorageKey(ref); // 서버가 정한 키 또는 요청별 UUID
 			log.info("[PARSE] paperId={} storageKey={}", ref.getPaperId(), paperIdForStorage);
 			List<TableAsset> uploadedTables = uploadTables(ref, paperIdForStorage, mappedTables);
 			List<FigureAsset> uploadedFigures = uploadFigures(ref, paperIdForStorage, mappedFigures);
+			List<PageImageAsset> uploadedFormulaPages = uploadFormulaPages(ref, paperIdForStorage, formulaPages);
 
-			// 5) 최종 결과 (JSON에는 URL이 들어감)
+			// 5) 최종 결과
 			return ParseResult.success(
 				ref.getPaperId(),
 				paperIdForStorage,
 				text,
 				sections,
 				uploadedTables,
-				uploadedFigures
+				uploadedFigures,
+				uploadedFormulaPages
 			);
 
 		} catch (DomainException e) {
@@ -172,13 +169,13 @@ public class ParseService implements ParseUseCase {
 			int index = seq.getAndIncrement();
 
 			// 저장 경로는 저장소가 종류·키·순번으로 정함, store()는 접근 경로/URL 반환
-			String url = assetStorage.store(bytes, AssetType.TABLE_CSV, paperIdForStorage, index);
+			String storedPath = assetStorage.store(bytes, AssetType.TABLE_CSV, paperIdForStorage, index);
 
 			return TableAsset.builder()
 				.paperId(ref.getPaperId())
 				.pageNumber(t.getPageNumber())
 				.sectionOrder(t.getSectionOrder())
-				.tablePath(url)          // URL
+				.tablePath(storedPath)
 				.region(t.getRegion())
 				.build();
 		}).toList();
@@ -197,13 +194,30 @@ public class ParseService implements ParseUseCase {
 			int index = seq.getAndIncrement();
 
 			// 그림 추출기가 PNG로 저장하므로 FIGURE_PNG로 저장
-			String url = assetStorage.store(bytes, AssetType.FIGURE_PNG, paperIdForStorage, index);
+			String storedPath = assetStorage.store(bytes, AssetType.FIGURE_PNG, paperIdForStorage, index);
 
 			return FigureAsset.builder()
 				.paperId(ref.getPaperId())
 				.pageNumber(f.getPageNumber())
 				.sectionOrder(f.getSectionOrder())
-				.imagePath(url)          // URL
+				.imagePath(storedPath)
+				.build();
+		}).toList();
+	}
+
+	private List<PageImageAsset> uploadFormulaPages(PaperRef ref, String paperIdForStorage, List<PageImageAsset> pages) {
+		if (pages == null || pages.isEmpty()) return List.of();
+
+		return pages.stream().map(p -> {
+			byte[] bytes = readBytes(p.getImagePath());
+
+			// 페이지 이미지는 순번 대신 실제 페이지 번호로 저장 (page-005.png = 5페이지)
+			String storedPath = assetStorage.store(bytes, AssetType.PAGE_PNG, paperIdForStorage, p.getPageNumber());
+
+			return PageImageAsset.builder()
+				.paperId(ref.getPaperId())
+				.pageNumber(p.getPageNumber())
+				.imagePath(storedPath)
 				.build();
 		}).toList();
 	}

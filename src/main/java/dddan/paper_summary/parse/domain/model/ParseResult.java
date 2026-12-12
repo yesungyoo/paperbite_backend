@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * PDF 파싱 전체 결과를 표현하는 도메인 결과 객체
  * - ParseUseCase의 최종 반환 타입
- * - 성공/실패 여부 + 파싱 산출물(Text / Section / Table / Figure)을 도메인 모델 그대로 포함
+ * - 성공/실패 여부 + 파싱 산출물(Text / Section / Table / Figure / 수식 페이지)을 도메인 모델 그대로 포함
  * - API 응답용 변환은 컨트롤러 계층(ParseDtoMapper)이 담당한다
  */
 @Getter
@@ -24,8 +24,9 @@ public class ParseResult {
 
 	private TextAsset text;
 	private List<SectionAsset> sections;
-	private List<TableAsset> tables;    // sectionOrder 매핑 + 저장 경로/URL 반영된 상태
-	private List<FigureAsset> figures;  // sectionOrder 매핑 + 저장 경로/URL 반영된 상태
+	private List<TableAsset> tables;            // sectionOrder 매핑 + 저장 경로/URL 반영된 상태
+	private List<FigureAsset> figures;          // sectionOrder 매핑 + 저장 경로/URL 반영된 상태
+	private List<PageImageAsset> formulaPages;  // 수식 페이지 이미지 (저장 경로/URL 반영된 상태)
 
 	public boolean isSuccess() {
 		return success;
@@ -40,6 +41,7 @@ public class ParseResult {
 			.sections(List.of())
 			.tables(List.of())
 			.figures(List.of())
+			.formulaPages(List.of())
 			.build();
 	}
 
@@ -51,7 +53,8 @@ public class ParseResult {
 		TextAsset text,
 		List<SectionAsset> sections,
 		List<TableAsset> tables,
-		List<FigureAsset> figures) {
+		List<FigureAsset> figures,
+		List<PageImageAsset> formulaPages) {
 		return ParseResult.builder()
 			.paperId(paperId)
 			.storageKey(storageKey)
@@ -61,6 +64,7 @@ public class ParseResult {
 			.sections(sections != null ? sections : List.of())
 			.tables(tables != null ? tables : List.of())
 			.figures(figures != null ? figures : List.of())
+			.formulaPages(formulaPages != null ? formulaPages : List.of())
 			.build();
 	}
 
@@ -74,6 +78,7 @@ public class ParseResult {
 			.sections(List.of())
 			.tables(List.of())
 			.figures(List.of())
+			.formulaPages(List.of())
 			.build();
 	}
 }
