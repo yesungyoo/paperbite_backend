@@ -72,7 +72,7 @@ public class ParseService implements ParseUseCase {
 		try {
 			// 1) 추출 (tablePath/imagePath는 우선 작업 폴더 경로)
 			TextAsset text = textExtractor.extract(ref);
-			List<SectionAsset> sections = sectionTextExtractor.extract(ref);
+			List<SectionAsset> sections = sectionTextExtractor.extract(ref, text);
 			List<TableAsset> tables = tableExtractor.extract(ref);
 			List<FigureAsset> figures = figureExtractor.extract(ref);
 
