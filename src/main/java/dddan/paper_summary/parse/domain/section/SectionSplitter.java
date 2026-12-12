@@ -18,9 +18,11 @@ public final class SectionSplitter {
 	 * 다양한 논문 포맷에 대한 지원은
 	 * 추후 파싱 정확도 개선 단계에서 확장 가능하도록 설계되어 있다.
 	 *
+	 * 헤더 패턴에 맞지만 제목 필터를 통과하지 못한 줄(연도로 시작하는 문장, 표 숫자 행 등)은
+	 * 헤더가 아닌 본문으로 취급한다.
+	 *
 	 * ⚠ SectionStartPageDetector와 헤더 판정 규칙(패턴, 제목 필터, 번호 증가 규칙)이 반드시 같아야 한다.
 	 */
-
 
 	private static final Pattern TOP_LEVEL_HEADER_PATTERN =
 		Pattern.compile("^\\s*(\\d+)\\s*(?:[\\.:\\)]\\s*)?\\s+(.+?)\\s*$");
@@ -30,6 +32,12 @@ public final class SectionSplitter {
 
 	/** 섹션 번호 최대 증가 폭 (헤더 하나를 놓쳐도 이어갈 수 있도록 +2까지 허용) */
 	private static final int MAX_SECTION_GAP = 2;
+
+	/** 제목 최대 길이 (더 길면 본문 문장으로 봄) */
+	private static final int MAX_TITLE_LENGTH = 80;
+
+	/** 쉼표가 있는 제목의 최대 길이 (더 길면 문장으로 봄) */
+	private static final int MAX_TITLE_LENGTH_WITH_COMMA = 30;
 
 	/** 숫자만으로 된 단어 (예: "27.94", "5", "80%") */
 	private static final Pattern NUMERIC_TOKEN_PATTERN =
@@ -58,7 +66,7 @@ public final class SectionSplitter {
 	private static final Pattern ABSTRACT_START_PATTERN =
 		Pattern.compile("^\\s*abstract\\b.*$", Pattern.CASE_INSENSITIVE);
 
-	/** (선택) References제거 */
+	/** References 이후는 섹션에 포함하지 않음 */
 	private static final Pattern REFERENCES_PATTERN =
 		Pattern.compile("^\\s*references\\s*$", Pattern.CASE_INSENSITIVE);
 
@@ -96,60 +104,36 @@ public final class SectionSplitter {
 				continue;
 			}
 
-			// References 만나면 종료(원하면 break 제거)
+			// References 만나면 종료
 			if (REFERENCES_PATTERN.matcher(line).matches()) break;
 
-			Matcher m = TOP_LEVEL_HEADER_PATTERN.matcher(line);
-
-			// Top-level 헤더 후보면 추가 검증
+			// Top-level 헤더 판정
 			boolean isValidTopHeader = false;
 			int headerNo = -1;
 			String headerTitle = null;
 
+			Matcher m = TOP_LEVEL_HEADER_PATTERN.matcher(line);
 			if (m.matches()) {
-				headerTitle = m.group(2).trim();
+				String title = m.group(2).trim();
+				Integer no = parseSectionNo(m.group(1));
 
-				// (1) 제목이 너무 길면(본문일 가능성) 제외
-				if (headerTitle.length() > 80) {
-					continue;
-				}
+				// 필터를 통과하지 못하면 헤더가 아닐 뿐, 줄은 아래에서 본문으로 누적
+				if (no != null && no < MAX_SECTION_NO && isHeaderTitle(title)) {
+					// 핵심 규칙:
+					// - 첫 섹션은 1만 허용
+					// - 이후는 이전 번호보다 크고, 최대 +2까지만 인정
+					//   => 본문 리스트/표 행/캡션의 숫자를 헤더로 오인 방지
+					if (lastAcceptedSectionNo == null) {
+						isValidTopHeader = (no == 1);
+					} else {
+						isValidTopHeader = no > lastAcceptedSectionNo
+							&& no <= lastAcceptedSectionNo + MAX_SECTION_GAP;
+					}
 
-				// (2) 제목에 쉼표가 과도하거나 문장형이면 제외(원하면 더 세게)
-				if (headerTitle.contains(",") && headerTitle.length() > 30) {
-					continue;
-				}
-
-				// (3) 제목은 글자로 시작해야 함 (표의 숫자 행 "16 32 32 4.91" 제외) - Detector와 동일
-				if (!Character.isLetter(headerTitle.charAt(0))) {
-					continue;
-				}
-
-				// (5) 숫자만으로 된 단어가 있으면 제외 ("layers 27.94 27.88", "plain-20 5") - Detector와 동일
-				if (hasNumericToken(headerTitle)) {
-					continue;
-				}
-
-				// 숫자가 너무 길면 parseInt 오버플로 → 헤더 후보에서 제외 (Detector와 동일)
-				try {
-					headerNo = Integer.parseInt(m.group(1));
-				} catch (NumberFormatException e) {
-					continue;
-				}
-
-				// (4) 연도 등 큰 숫자 제외 ("2014) methods. ..." 같은 줄) - Detector와 동일
-				if (headerNo >= MAX_SECTION_NO) {
-					continue;
-				}
-
-				// 핵심 규칙:
-				// - 첫 섹션은 1만 허용
-				// - 이후는 이전 번호보다 크고, 최대 +2까지만 인정
-				//   => 본문 리스트/표 행/캡션의 숫자를 헤더로 오인 방지
-				if (lastAcceptedSectionNo == null) {
-					isValidTopHeader = (headerNo == 1);
-				} else {
-					isValidTopHeader = headerNo > lastAcceptedSectionNo
-						&& headerNo <= lastAcceptedSectionNo + MAX_SECTION_GAP;
+					if (isValidTopHeader) {
+						headerNo = no;
+						headerTitle = title;
+					}
 				}
 			}
 
@@ -212,6 +196,31 @@ public final class SectionSplitter {
 		}
 
 		return sections;
+	}
+
+	/**
+	 * 헤더 번호 파싱. 너무 긴 숫자(parseInt 오버플로)는 null
+	 */
+	private static Integer parseSectionNo(String digits) {
+		try {
+			return Integer.parseInt(digits);
+		} catch (NumberFormatException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * 헤더 제목으로 볼 수 있는지 (Detector와 같은 규칙)
+	 * - 너무 길지 않음
+	 * - 쉼표가 있으면 짧아야 함 (문장 제외)
+	 * - 글자로 시작 (표의 숫자 행 "16 32 32 4.91" 제외)
+	 * - 숫자만으로 된 단어가 없음 ("layers 27.94 27.88", "plain-20 5" 제외)
+	 */
+	private static boolean isHeaderTitle(String title) {
+		if (title.isEmpty() || title.length() > MAX_TITLE_LENGTH) return false;
+		if (title.contains(",") && title.length() > MAX_TITLE_LENGTH_WITH_COMMA) return false;
+		if (!Character.isLetter(title.charAt(0))) return false;
+		return !hasNumericToken(title);
 	}
 
 	/** 제목에 숫자만으로 된 단어가 하나라도 있으면 true */
