@@ -1,11 +1,13 @@
 package dddan.paper_summary.parse.controller;
 
+import dddan.paper_summary.common.error.ApiException;
 import dddan.paper_summary.parse.dto.ParseRequestDto;
 import dddan.paper_summary.parse.dto.ParseResponseDto;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.domain.ParseUseCase;
 import lombok.RequiredArgsConstructor;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -47,7 +49,7 @@ public class ParseController {
 	) throws IOException {
 
 		if (file == null || file.isEmpty()) {
-			return ResponseEntity.badRequest().build();
+			throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_FILE", "업로드된 파일이 비어 있습니다.");
 		}
 
 		// meta는 선택값
@@ -66,10 +68,12 @@ public class ParseController {
 				.inputStreamSupplier(() -> Files.newInputStream(tempPdf))
 				.build();
 
-			var result = parseUseCase.parse(ref);          // 전체 파싱은 app 레이어에서
-			var resp = mapper.toResponseDto(result);     // DTO 변환만 api에서
-
-			return ResponseEntity.ok(resp);
+			var result = parseUseCase.parse(ref);
+			if (!result.isSuccess()) {
+				// 상세 원인은 ParseService 로그에 남아 있음
+				throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "PARSE_FAILED", "PDF를 파싱할 수 없습니다.");
+			}
+			return ResponseEntity.ok(mapper.toResponseDto(result));
 
 		} finally {
 			// 성공/실패와 관계없이 임시 파일 삭제

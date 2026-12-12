@@ -11,15 +11,16 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class ParseDtoMapper {
-    public ParseResponseDto toResponseDto(ParseResult result) {
-        if (result == null) {
-            return ParseResponseDto.builder().paperId(null).build();
-        }
-        return ParseResponseDto.builder()
-                .paperId(result.getPaperId() != null ? result.getPaperId().toString() : null)
-                .text(result.getText())
-                .tables(result.getTables())
-                .figures(result.getFigures())
-                .build();
-    }
+	public ParseResponseDto toResponseDto(ParseResult result) {
+		if (result == null) {
+			return ParseResponseDto.builder().paperId(null).build();
+		}
+		return ParseResponseDto.builder()
+			.paperId(result.getPaperId() != null ? result.getPaperId().toString() : null)
+			.text(result.getText())
+			.sections(result.getSections())
+			.tables(result.getTables())
+			.figures(result.getFigures())
+			.build();
+	}
 }

@@ -2,10 +2,13 @@ package dddan.paper_summary.analysis.controller;
 
 import dddan.paper_summary.analysis.PaperAnalysisService;
 import dddan.paper_summary.analysis.dto.PaperAnalysisResponse;
+import dddan.paper_summary.common.error.ApiException;
 import dddan.paper_summary.parse.controller.ParseDtoMapper;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -39,7 +42,7 @@ public class PaperAnalysisController {
 	) throws IOException {
 
 		if (file == null || file.isEmpty()) {
-			return ResponseEntity.badRequest().build();
+			throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_FILE", "업로드된 파일이 비어 있습니다.");
 		}
 
 		String paperTitle = (title != null && !title.isBlank())
@@ -60,6 +63,10 @@ public class PaperAnalysisController {
 				.build();
 
 			PaperAnalysisService.Result result = analysisService.analyze(ref, paperTitle);
+			if (!result.parseResult().isSuccess()) {
+				// 파싱이 실패하면 AI 분석도 할 수 없으므로 실패로 응답
+				throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "PARSE_FAILED", "PDF를 파싱할 수 없습니다.");
+			}
 
 			return ResponseEntity.ok(new PaperAnalysisResponse(
 				result.analysisId(),

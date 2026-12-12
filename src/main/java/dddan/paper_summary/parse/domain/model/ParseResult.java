@@ -126,21 +126,16 @@ public class ParseResult {
         return success(paperId, textAsset, List.of(), tableAssets, List.of());
     }
 
-    // 파싱 실패용
-    public static ParseResult error(Long paperId, String message) {
-        TextResultDto textDto = TextResultDto.builder()
-                .fullText(message)
-                .pageCount(0)
-                .build();
-
-        return ParseResult.builder()
-                .paperId(paperId)
-                .success(false)
-                .errorMessage(message)
-                .text(textDto)
-                .sections(List.of())
-                .tables(List.of())
-                .figures(List.of())
-                .build();
-    }
+	// 파싱 실패용 (에러 내용은 errorMessage에만 담는다)
+	public static ParseResult error(Long paperId, String message) {
+		return ParseResult.builder()
+			.paperId(paperId)
+			.success(false)
+			.errorMessage(message)
+			.text(null)
+			.sections(List.of())
+			.tables(List.of())
+			.figures(List.of())
+			.build();
+	}
 }
