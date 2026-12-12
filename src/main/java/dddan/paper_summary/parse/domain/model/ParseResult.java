@@ -16,7 +16,8 @@ import java.util.List;
 @NoArgsConstructor
 public class ParseResult {
 
-	private Long paperId;
+	private Long paperId;              // 클라이언트가 보낸 ID (메타데이터, 저장 경로에는 쓰지 않음)
+	private String storageKey;         // 실제로 자산 저장에 쓴 키 (papers/{storageKey}/...)
 
 	private boolean success;           // 성공 여부
 	private String errorMessage;       // 실패 시 메시지
@@ -46,12 +47,14 @@ public class ParseResult {
 	 * 성공 결과
 	 */
 	public static ParseResult success(Long paperId,
+		String storageKey,
 		TextAsset text,
 		List<SectionAsset> sections,
 		List<TableAsset> tables,
 		List<FigureAsset> figures) {
 		return ParseResult.builder()
 			.paperId(paperId)
+			.storageKey(storageKey)
 			.success(true)
 			.errorMessage(null)
 			.text(text)
@@ -59,15 +62,6 @@ public class ParseResult {
 			.tables(tables != null ? tables : List.of())
 			.figures(figures != null ? figures : List.of())
 			.build();
-	}
-
-	/**
-	 * 예전 시그니처 호환용
-	 */
-	public static ParseResult success(Long paperId,
-		TextAsset text,
-		List<TableAsset> tables) {
-		return success(paperId, text, List.of(), tables, List.of());
 	}
 
 	// 파싱 실패용 (에러 내용은 errorMessage에만 담는다)
