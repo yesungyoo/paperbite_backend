@@ -4,8 +4,8 @@ import dddan.paper_summary.parse.domain.*;
 import dddan.paper_summary.parse.domain.error.DomainException;
 import dddan.paper_summary.parse.domain.model.*;
 
-import dddan.paper_summary.parse.infra.SectionOrderFiller;
-import dddan.paper_summary.parse.infra.SectionStartPageDetector;
+import dddan.paper_summary.parse.domain.section.SectionOrderFiller;
+import dddan.paper_summary.parse.domain.section.SectionStartPageDetector;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
