@@ -12,6 +12,9 @@ import java.util.stream.Collectors;
  * 규칙(핵심):
  * - 자산(pageNumber)보다 "이전에 시작한" 가장 최근 섹션에 귀속한다.
  *   즉, startPage <= asset.pageNumber 인 섹션 중 startPage가 가장 큰 섹션을 선택한다.
+ * - 첫 섹션 시작 전 페이지의 자산은 첫 섹션에 귀속한다. (1페이지 개요도 등)
+ * - 섹션 시작 페이지를 하나도 찾지 못했거나 페이지 정보가 없으면 1번 섹션에 귀속한다.
+ *   (섹션 0은 존재하지 않으므로, 0을 주면 AI 요청에서 해당 자산이 빠진다)
  * 전제:
  * - pageNumber는 1-based로 통일
  * - startPageMap의 pageNumber도 1-based
@@ -66,21 +69,21 @@ public final class SectionOrderFiller {
     // 핵심 매핑 로직
     // -----------------------------
 
-    /**
-     * 자산 페이지(assetPage)보다 "이전에 시작한" 가장 최근 섹션을 찾는다.
-     * - startPage <= assetPage 인 섹션 중 startPage가 가장 큰 섹션
-     */
-    private static int resolve(NavigableMap<Integer, Integer> startPageToSection, int assetPage) {
-        if (assetPage <= 0) return 0;
-        if (startPageToSection == null || startPageToSection.isEmpty()) return 0;
+	/** 섹션을 정할 수 없을 때 귀속할 섹션 (SectionSplitter는 항상 1번부터 섹션을 만든다) */
+	private static final int DEFAULT_SECTION = 1;
 
-        Map.Entry<Integer, Integer> e = startPageToSection.floorEntry(assetPage);
-        if (e == null) {
-            // assetPage보다 작거나 같은 startPage가 하나도 없으면 -> 0(미매핑) or 1(첫 섹션) 중 정책 선택
-            return 0;
-        }
-        return e.getValue();
-    }
+	private static int resolve(NavigableMap<Integer, Integer> startPageToSection, int assetPage) {
+		// 시작 페이지를 못 찾았거나 페이지 정보가 없으면 1번 섹션
+		if (startPageToSection == null || startPageToSection.isEmpty()) return DEFAULT_SECTION;
+		if (assetPage <= 0) return DEFAULT_SECTION;
+
+		Map.Entry<Integer, Integer> e = startPageToSection.floorEntry(assetPage);
+		if (e == null) {
+			// 첫 섹션 시작 전 페이지 → 첫 섹션
+			return startPageToSection.firstEntry().getValue();
+		}
+		return e.getValue();
+	}
 
     /**
      * startPageMap(sectionOrder -> startPage)을
