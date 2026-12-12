@@ -170,14 +170,8 @@ public class ParseService implements ParseUseCase {
 			byte[] bytes = readBytes(localPath);
 			int index = seq.getAndIncrement();
 
-			// 어댑터가 paperId/index를 추출할 수 있게 힌트 포맷 고정
-			String pathHint = String.format(
-				"papers/%s/tables/table-%03d.csv",
-				paperIdForStorage, index
-			);
-
-			// store()가 업로드 + public URL 반환
-			String url = assetStorage.store(bytes, pathHint);
+			// 저장 경로는 저장소가 종류·키·순번으로 정함, store()는 접근 경로/URL 반환
+			String url = assetStorage.store(bytes, AssetType.TABLE_CSV, paperIdForStorage, index);
 
 			return TableAsset.builder()
 				.paperId(ref.getPaperId())
@@ -201,13 +195,8 @@ public class ParseService implements ParseUseCase {
 			byte[] bytes = readBytes(localPath);
 			int index = seq.getAndIncrement();
 
-			// 그림 추출기가 PNG로 저장하므로 저장 경로도 png로 통일
-			String pathHint = String.format(
-				"papers/%s/figures/figure-%03d.png",
-				paperIdForStorage, index
-			);
-
-			String url = assetStorage.store(bytes, pathHint);
+			// 그림 추출기가 PNG로 저장하므로 FIGURE_PNG로 저장
+			String url = assetStorage.store(bytes, AssetType.FIGURE_PNG, paperIdForStorage, index);
 
 			return FigureAsset.builder()
 				.paperId(ref.getPaperId())
