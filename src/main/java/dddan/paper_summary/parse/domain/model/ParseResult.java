@@ -1,16 +1,14 @@
 package dddan.paper_summary.parse.domain.model;
 
-import dddan.paper_summary.parse.dto.*;
 import lombok.*;
 
 import java.util.List;
-import java.util.stream.IntStream;
 
 /**
  * PDF 파싱 전체 결과를 표현하는 도메인 결과 객체
  * - ParseUseCase의 최종 반환 타입
- * - 성공/실패 여부 + 파싱 산출물(Text / Section / Table / Figure)을 함께 포함
- * - 컨트롤러, AI 요청, 로그 등에서 공통으로 사용됨
+ * - 성공/실패 여부 + 파싱 산출물(Text / Section / Table / Figure)을 도메인 모델 그대로 포함
+ * - API 응답용 변환은 컨트롤러 계층(ParseDtoMapper)이 담당한다
  */
 @Getter
 @Builder
@@ -18,113 +16,59 @@ import java.util.stream.IntStream;
 @NoArgsConstructor
 public class ParseResult {
 
-    private Long paperId;
+	private Long paperId;
 
+	private boolean success;           // 성공 여부
+	private String errorMessage;       // 실패 시 메시지
 
-    private boolean success;           // 성공 여부
-    private String errorMessage;       // 실패 시 메시지
+	private TextAsset text;
+	private List<SectionAsset> sections;
+	private List<TableAsset> tables;    // sectionOrder 매핑 + 저장 경로/URL 반영된 상태
+	private List<FigureAsset> figures;  // sectionOrder 매핑 + 저장 경로/URL 반영된 상태
 
+	public boolean isSuccess() {
+		return success;
+	}
 
-    private TextResultDto text;
-    private List<SectionResultDto> sections;
-    private List<TableResultDto> tables;
-    private List<FigureResultDto> figures;
+	public static ParseResult empty(Long paperId) {
+		return ParseResult.builder()
+			.paperId(paperId)
+			.success(true)
+			.errorMessage(null)
+			.text(null)
+			.sections(List.of())
+			.tables(List.of())
+			.figures(List.of())
+			.build();
+	}
 
+	/**
+	 * 성공 결과
+	 */
+	public static ParseResult success(Long paperId,
+		TextAsset text,
+		List<SectionAsset> sections,
+		List<TableAsset> tables,
+		List<FigureAsset> figures) {
+		return ParseResult.builder()
+			.paperId(paperId)
+			.success(true)
+			.errorMessage(null)
+			.text(text)
+			.sections(sections != null ? sections : List.of())
+			.tables(tables != null ? tables : List.of())
+			.figures(figures != null ? figures : List.of())
+			.build();
+	}
 
-
-    public boolean isSuccess() {
-        return success;
-    }
-
-
-    public static ParseResult empty(Long paperId) {
-        return ParseResult.builder()
-                .paperId(paperId)
-                .success(true)
-                .errorMessage(null)
-                .text(null)
-                .sections(List.of())
-                .tables(List.of())
-                .figures(List.of())
-                .build();
-    }
-
-    /**
-     * 풀 버전 성공 팩토리
-     */
-    public static ParseResult success(Long paperId,
-                                      TextAsset textAsset,
-                                      List<SectionAsset> sectionAssets,
-                                      List<TableAsset> tableAssets,
-                                      List<FigureAsset> figureAssets) {
-
-        // 1) Text
-        TextResultDto textDto = null;
-        if (textAsset != null) {
-            textDto = TextResultDto.builder()
-                    .fullText(textAsset.getFullText())
-                    .pageCount(textAsset.getPageCount())
-                    .build();
-        }
-
-        // 2) Sections
-        List<SectionResultDto> sectionDtos = (sectionAssets != null)
-                ? sectionAssets.stream()
-                .map(sa -> SectionResultDto.builder()
-                        .sectionOrder(sa.getSectionOrder())
-                        .title(sa.getTitle())
-                        .content(sa.getContent())
-                        .build())
-                .toList()
-                : List.of();
-
-        // 3) Tables
-        List<TableResultDto> tableDtos = (tableAssets != null)
-                ? IntStream.range(0, tableAssets.size())
-                .mapToObj(i -> {
-                    TableAsset ta = tableAssets.get(i);
-                    return TableResultDto.builder()
-                            .index(i)
-                            .sectionOrder(ta.getSectionOrder()) // sectionOrder 있으면 반영
-                            .tablePath(ta.getTablePath() != null ? ta.getTablePath() : "")
-                            .build();
-                })
-                .toList()
-                : List.of();
-
-        // 4) Figures
-        List<FigureResultDto> figureDtos = (figureAssets != null)
-                ? IntStream.range(0, figureAssets.size())
-                .mapToObj(i -> {
-                    FigureAsset fa = figureAssets.get(i);
-                    return FigureResultDto.builder()
-                            .index(i)
-                            .sectionOrder(fa.getSectionOrder()) // sectionOrder 반영
-                            .imagePath(fa.getImagePath())
-                            .build();
-                })
-                .toList()
-                : List.of();
-
-        return ParseResult.builder()
-                .paperId(paperId)
-                .success(true)
-                .errorMessage(null)
-                .text(textDto)
-                .sections(sectionDtos)
-                .tables(tableDtos)
-                .figures(figureDtos)
-                .build();
-    }
-
-    /**
-     * 예전 시그니처 호환용
-     */
-    public static ParseResult success(Long paperId,
-                                      TextAsset textAsset,
-                                      List<TableAsset> tableAssets) {
-        return success(paperId, textAsset, List.of(), tableAssets, List.of());
-    }
+	/**
+	 * 예전 시그니처 호환용
+	 */
+	public static ParseResult success(Long paperId,
+		TextAsset text,
+		List<TableAsset> tables) {
+		return success(paperId, text, List.of(), tables, List.of());
+	}
 
 	// 파싱 실패용 (에러 내용은 errorMessage에만 담는다)
 	public static ParseResult error(Long paperId, String message) {
