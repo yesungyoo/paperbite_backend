@@ -1,0 +1,5 @@
+# 개발용 프로필 (spring.profiles.active=dev)
+# - 저장소를 로컬 디스크(local-storage/)로 사용
+paperbite:
+  storage:
+    type: ${PAPERBITE_STORAGE_TYPE:local}

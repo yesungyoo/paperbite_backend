@@ -12,9 +12,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * 개발용 AssetStorage 구현체: 로컬 디스크에 저장하고 절대 경로를 반환한다.
- * - paperbite.storage.type=local 일 때 활성화된다.
+ * 개발용 AssetStorage 구현체: 로컬 디스크에 저장한다.
+ * - paperbite.storage.type=local 일 때 활성화된다. (dev 프로필 기본값)
  * - 저장 경로 형식은 AssetType.objectPath를 따른다.
+ * - 반환값은 서버 절대 경로가 아닌 저장 키 경로(papers/{key}/...)로, 서버 디렉터리 구조를 노출하지 않는다.
  */
 @Component
 @ConditionalOnProperty(name = "paperbite.storage.type", havingValue = "local")
@@ -36,17 +37,18 @@ public class LocalAssetStorageAdapter implements AssetStorage {
 			throw new DomainException("AssetStorage.store(): type or paperKey is missing");
 		}
 
-		Path target = baseDir.resolve(type.objectPath(paperKey, index)).normalize();
+		String objectPath = type.objectPath(paperKey, index);
+		Path target = baseDir.resolve(objectPath).normalize();
 
 		// baseDir 밖으로 나가는 경로 차단
 		if (!target.startsWith(baseDir)) {
-			throw new DomainException("AssetStorage.store(): invalid path " + target);
+			throw new DomainException("AssetStorage.store(): invalid path " + objectPath);
 		}
 
 		try {
 			Files.createDirectories(target.getParent());
 			Files.write(target, bytes);
-			return target.toString();
+			return objectPath;
 		} catch (IOException e) {
 			throw new DomainException("Local store failed: " + e.getMessage(), e);
 		}

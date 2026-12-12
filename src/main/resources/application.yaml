@@ -9,7 +9,7 @@ spring:
 
 paperbite:
   storage:
-    type: ${PAPERBITE_STORAGE_TYPE:local}   # local | gcs
+    type: ${PAPERBITE_STORAGE_TYPE:gcs}     # local | gcs (개발은 dev 프로필에서 local)
     local:
       base-dir: local-storage
   gcs:
