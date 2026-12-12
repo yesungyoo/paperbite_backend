@@ -134,7 +134,7 @@ public class ParseService implements ParseUseCase {
 			}
 
 			// 4) 업로드 후 URL로 치환 ( 저장/URL 생성은 assetStorage.store()가 담당)
-			String paperIdForStorage = buildPaperIdForStorage(ref); // paperId 또는 요청별 UUID
+			String paperIdForStorage = resolveStorageKey(ref); // 서버가 정한 키 또는 요청별 UUID
 			log.info("[PARSE] paperId={} storageKey={}", ref.getPaperId(), paperIdForStorage);
 			List<TableAsset> uploadedTables = uploadTables(ref, paperIdForStorage, mappedTables);
 			List<FigureAsset> uploadedFigures = uploadFigures(ref, paperIdForStorage, mappedFigures);
@@ -142,6 +142,7 @@ public class ParseService implements ParseUseCase {
 			// 5) 최종 결과 (JSON에는 URL이 들어감)
 			return ParseResult.success(
 				ref.getPaperId(),
+				paperIdForStorage,
 				text,
 				sections,
 				uploadedTables,
@@ -209,13 +210,14 @@ public class ParseService implements ParseUseCase {
 
 	/**
 	 * 저장 경로(papers/{key}/...)에 쓸 키
-	 * - paperId가 있으면 그대로 사용
-	 * - 없으면 요청마다 UUID 생성 (모든 논문이 "tmp"에 덮어써지는 문제 방지)
-	 *   TODO: Paper 엔티티 도입 후 DB ID로 대체
+	 * - 서버가 정한 storageKey가 있으면 사용 (예: 분석 API의 analysisId)
+	 * - 없으면 요청마다 UUID 생성
+	 * - 클라이언트가 보낸 paperId는 쓰지 않음 (다른 논문 자산 덮어쓰기·이전 파일 잔존 방지)
+	 *   TODO: Paper 엔티티 도입 후 서버가 발급한 ID로 대체
 	 */
-	private String buildPaperIdForStorage(PaperRef ref) {
-		if (ref.getPaperId() != null) {
-			return String.valueOf(ref.getPaperId());
+	private String resolveStorageKey(PaperRef ref) {
+		if (ref.getStorageKey() != null && !ref.getStorageKey().isBlank()) {
+			return ref.getStorageKey();
 		}
 		return UUID.randomUUID().toString();
 	}

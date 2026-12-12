@@ -39,8 +39,9 @@ public class PaperAnalysisService {
 		// TODO: Paper 엔티티 도입 후 DB ID로 대체
 		String analysisId = UUID.randomUUID().toString();
 
-		// 1) 파싱
-		ParseResult parseResult = parseUseCase.parse(ref);
+		// 1) 파싱 (analysisId를 저장 키로 사용 → AI paper_id와 저장 경로가 같은 키)
+		ParseResult parseResult = parseUseCase.parse(
+			ref.toBuilder().storageKey(analysisId).build());
 		if (!parseResult.isSuccess()) {
 			log.warn("[ANALYSIS] analysisId={} parse failed, skip AI: {}",
 				analysisId, parseResult.getErrorMessage());

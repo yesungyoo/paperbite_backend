@@ -19,4 +19,6 @@ public class PaperRef {
 	private InputStreamSupplier inputStreamSupplier; // 파일은 필요 시에만 오픈(지연)
 	private String localPath; // 로컬 파일 경로
 	private String workDir;   // 추출 중간 파일을 쓸 요청별 작업 폴더 (ParseService가 생성·삭제)
+	/** 저장 경로 키 (서버가 정함, 비어 있으면 ParseService가 UUID 생성) */
+	private String storageKey;
 }

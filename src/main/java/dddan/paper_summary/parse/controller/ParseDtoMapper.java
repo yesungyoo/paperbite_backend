@@ -20,6 +20,7 @@ public class ParseDtoMapper {
 		}
 		return ParseResponseDto.builder()
 			.paperId(result.getPaperId() != null ? result.getPaperId().toString() : null)
+			.storageKey(result.getStorageKey())
 			.text(toTextDto(result.getText()))
 			.sections(toSectionDtos(result.getSections()))
 			.tables(toTableDtos(result.getTables()))
