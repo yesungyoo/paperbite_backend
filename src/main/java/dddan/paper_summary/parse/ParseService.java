@@ -94,14 +94,14 @@ public class ParseService implements ParseUseCase {
 
 		try (PdfHandle pdf = pdfOpener.open(ref)) {
 			text = textExtractor.extract(pdf);
-			sections = sectionTextExtractor.extract(ref, text);
-			// 레이아웃 (줄 좌표·캡션·그래픽 객체, 표·그림 위치를 찾는 데 사용)
+			// 레이아웃 (줄 좌표·글자 모양·캡션·그래픽 객체, 섹션 제목과 표·그림 위치를 찾는 데 사용)
 			DocumentLayout layout = layoutExtractor.extract(pdf);
 			log.info("[LAYOUT] key={} bodyEnd={} bodyCaptions: tables={}, figures={}",
 				key,
 				layout.bodyEnd().map(e -> "p" + e.pageNumber()).orElse("none"),
 				layout.bodyCaptionCount(CaptionKind.TABLE),
 				layout.bodyCaptionCount(CaptionKind.FIGURE));
+			sections = sectionTextExtractor.extract(ref, text, layout);
 
 			tables = tableExtractor.extract(pdf, layout);
 			figures = figureExtractor.extract(pdf, layout);

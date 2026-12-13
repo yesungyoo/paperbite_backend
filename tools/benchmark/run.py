@@ -13,9 +13,9 @@ import requests
 
 from common import (RUNS_DIR, TOOL_DIR, add_select_args, load_config, pdf_path, read_json,
                     safe_id, select_papers, write_json)
-from make_gt import ensure_gt, needs_review
+from make_gt import ensure_gt, needs_review, sections_need_review
 from report import expected_check, write_html, write_markdown
-from scoring import KINDS, aggregate, score_kind
+from scoring import KINDS, SECTIONS, aggregate, score_kind, score_sections
 from suspicious import check_images
 
 SERVER_GUIDE = """서버에 연결할 수 없음: {url}
@@ -72,10 +72,12 @@ def evaluate(cfg: dict, paper: dict, body: dict, meta: dict, gt: dict | None) ->
     if parse is None:
         return {**result, "status": "error", "error": "응답에서 tables/figures를 찾지 못함"}
 
-    sections = parse.get("sections") or []
-    result["sections"] = {"count": len(sections), "titles": [s.get("title") or "" for s in sections]}
+    titles = [s.get("title") or "" for s in parse.get("sections") or []]
+    result[SECTIONS] = {"count": len(titles), "titles": titles}
     if gt is None:
         return {**result, "status": "no_gt", "error": "정답 없음 (PDF 없음)"}
+    if "sections" in gt:
+        result[SECTIONS] = score_sections(titles, gt["sections"])
 
     for kind in KINDS:
         result[kind] = score_kind(parse.get(kind) or [], gt.get(kind, []))
@@ -83,13 +85,14 @@ def evaluate(cfg: dict, paper: dict, body: dict, meta: dict, gt: dict | None) ->
     result.update(
         status="ok", images=images, suspicious=flagged,
         gt_reviewed=not needs_review(gt), gt_review=gt.get("review", []),
+        sections_reviewed=not sections_need_review(gt), section_review=gt.get("section_review", []),
         gt_entries={k: gt.get(k, []) for k in KINDS},
     )
     return result
 
 
 def main():
-    parser = argparse.ArgumentParser(description="표·그림 추출 측정")
+    parser = argparse.ArgumentParser(description="표·그림·섹션 추출 측정")
     add_select_args(parser)
     parser.add_argument("--tag", default=datetime.now().strftime("%Y%m%d-%H%M%S"), help="실행 이름 (결과 폴더)")
     parser.add_argument("--rescore", action="store_true", help="서버 호출 없이 저장된 응답으로 다시 채점")
@@ -132,9 +135,10 @@ def main():
         r = evaluate(cfg, paper, body, meta, gt)
         results.append(r)
         if r["status"] == "ok":
-            t, f = r["tables"], r["figures"]
+            t, f, s = r["tables"], r["figures"], r[SECTIONS]
+            sec = f"  섹션 {s['tp']}/{s['gt']} (오탐 {s['fp']})" if "tp" in s else ""
             print(f"    {r['elapsed_sec']}s  표 {t['tp']}/{t['gt']} (오탐 {t['fp']})  "
-                  f"그림 {f['tp']}/{f['gt']} (오탐 {f['fp']})  의심 {len(r['suspicious'])}")
+                  f"그림 {f['tp']}/{f['gt']} (오탐 {f['fp']}){sec}  의심 {len(r['suspicious'])}")
         else:
             print(f"    {r['status']}: {r.get('error')}")
 
@@ -166,7 +170,9 @@ def main():
     print()
     for split, agg in splits.items():
         t, f = agg["tables"], agg["figures"]
-        print(f"  {split:<4} 표 {t['tp']}/{t['gt']} 오탐 {t['fp']}  그림 {f['tp']}/{f['gt']} 오탐 {f['fp']}  "
+        s = agg.get(SECTIONS)
+        sec = f"  섹션 {s['tp']}/{s['gt']} 오탐 {s['fp']}" if s else ""
+        print(f"  {split:<4} 표 {t['tp']}/{t['gt']} 오탐 {t['fp']}  그림 {f['tp']}/{f['gt']} 오탐 {f['fp']}{sec}  "
               f"({agg['papers']}편, {agg['elapsed_sec']}s)")
     print(f"\n보고서: {run_dir / 'report.md'}\n확인용: {run_dir / 'review.html'}")
 

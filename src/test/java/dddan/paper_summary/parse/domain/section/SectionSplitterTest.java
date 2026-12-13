@@ -1,6 +1,7 @@
 package dddan.paper_summary.parse.domain.section;
 
 import dddan.paper_summary.parse.domain.model.SectionAsset;
+import dddan.paper_summary.parse.domain.section.SectionHeadings.Heading;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -144,5 +145,37 @@ class SectionSplitterTest {
 		assertEquals(1, sections.size());
 		assertEquals("1 Introduction", sections.get(0).getTitle());
 		assertEquals("intro body", sections.get(0).getContent());
+	}
+
+	@Test
+	@DisplayName("제목 줄이 있으면 번호로 시작하는 본문 줄·각주·알고리즘 단계는 헤더로 보지 않는다")
+	void acceptsOnlyStyledHeadings() {
+		List<Heading> headings = List.of(
+			new Heading(1, 1, "1introduction"),
+			new Heading(2, 2, "2biastoxicityandmisinformation"));
+
+		List<SectionAsset> sections = SectionSplitter.split(null, List.of(
+			"1 Introduction\nintro body\n2 http://commoncrawl.org\n4 If we only scale width",
+			"5 end for\n2 Bias, Toxicity and Misinformation\nbias body"
+		), headings);
+
+		assertEquals(2, sections.size());
+		assertEquals("1 Introduction", sections.get(0).getTitle());
+		assertEquals("2 Bias, Toxicity and Misinformation", sections.get(1).getTitle());   // 쉼표 있는 긴 제목
+		assertTrue(sections.get(0).getContent().contains("2 http://commoncrawl.org"));
+		assertTrue(sections.get(0).getContent().contains("5 end for"));
+	}
+
+	@Test
+	@DisplayName("제목 줄로 섹션을 하나도 못 나누면 글자 규칙으로 나눈다")
+	void fallsBackWhenHeadingsDoNotMatch() {
+		List<Heading> headings = List.of(new Heading(9, 1, "1somethingelse"), new Heading(9, 2, "2other"));
+
+		List<SectionAsset> sections = SectionSplitter.split(null, List.of(
+			"1 Introduction\nintro body\n2 Method\nmethod body"
+		), headings);
+
+		assertEquals(2, sections.size());
+		assertEquals("2 Method", sections.get(1).getTitle());
 	}
 }

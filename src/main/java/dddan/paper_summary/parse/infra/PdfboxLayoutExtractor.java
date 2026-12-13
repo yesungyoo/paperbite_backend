@@ -9,6 +9,8 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
@@ -24,7 +26,7 @@ import java.util.stream.Collectors;
 
 /**
  * PDFBox로 페이지 레이아웃을 모으는 구현체
- * - 텍스트 줄: 줄마다 텍스트와 영역
+ * - 텍스트 줄: 줄마다 텍스트와 영역, 글자 모양(크기·굵기, 섹션 제목 판단용)
  * - 캡션: "Table 3:", "Table 1.", "Figure 2.1:", "Figure G.12:" 처럼 번호 뒤에 ':' 또는 '.'이 오는 줄의 시작
  *   ("Table 2 shows ..." 같은 본문 언급은 번호 뒤에 구분자가 없어 제외)
  * - 그래픽 객체: 실제로 그려진 선·도형·이미지의 영역 (페이지 리소스에만 있고 그려지지 않은 이미지는 제외)
@@ -43,6 +45,10 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 
 	/** 후보의 이 비율 이상이 쓰는 구분 기호를 논문의 캡션 형식으로 봄 */
 	private static final double DOMINANT_DELIMITER_RATIO = 0.8;
+
+	/** 굵은 글꼴 이름 (CMBX: LaTeX 굵은 글꼴, Medi: Times 계열 굵은 글꼴) */
+	private static final Pattern BOLD_FONT_PATTERN =
+		Pattern.compile("Bold|BX|Black|Heavy|Semibold|Medi|Demi", Pattern.CASE_INSENSITIVE);
 
 	/** 이 두께보다 얇으면 선으로 본다 (pt) */
 	private static final float LINE_THICKNESS = 1.5f;
@@ -144,6 +150,15 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 		return new Caption(line.pageNumber(), kind, m.group(2), line.box());
 	}
 
+	private static boolean isBold(TextPosition p) {
+		PDFont font = p.getFont();
+		if (font == null) return false;
+		String name = font.getName();
+		if (name != null && BOLD_FONT_PATTERN.matcher(name).find()) return true;
+		PDFontDescriptor descriptor = font.getFontDescriptor();
+		return descriptor != null && (descriptor.isForceBold() || descriptor.getFontWeight() >= 600);
+	}
+
 	/** 페이지별 텍스트 줄 (콘텐츠 순서대로, 2단 논문은 컬럼별로 나뉜 줄이 나온다) */
 	private Map<Integer, List<TextLine>> collectLines(PDDocument doc) throws IOException {
 		Map<Integer, List<TextLine>> result = new HashMap<>();
@@ -185,6 +200,21 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 				wordPositions.clear();
 			}
 
+			/** 줄의 글자 모양: 가장 큰 글자 크기와, 글자의 절반 넘게 굵은 글꼴인지 */
+			private TextStyle style(int from, int to) {
+				float size = 0;
+				int chars = 0;
+				int boldChars = 0;
+				for (int w = from; w < to; w++) {
+					for (TextPosition p : wordPositions.get(w)) {
+						size = Math.max(size, p.getFontSizeInPt());
+						chars++;
+						if (isBold(p)) boldChars++;
+					}
+				}
+				return new TextStyle(size, boldChars * 2 > chars);
+			}
+
 			private float gap(List<TextPosition> left, List<TextPosition> right) {
 				TextPosition last = left.get(left.size() - 1);
 				return right.get(0).getXDirAdj() - (last.getXDirAdj() + last.getWidthDirAdj());
@@ -205,7 +235,7 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 				}
 				int pageNumber = getCurrentPageNo();
 				result.computeIfAbsent(pageNumber, k -> new ArrayList<>())
-					.add(new TextLine(pageNumber, line, new Box(x0, top, x1, bottom)));
+					.add(new TextLine(pageNumber, line, new Box(x0, top, x1, bottom), style(from, to)));
 			}
 		};
 		stripper.setSortByPosition(false);

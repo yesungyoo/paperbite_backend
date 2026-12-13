@@ -49,7 +49,7 @@ class ParseServiceExtractionFailureTest {
 		pdf -> TextAsset.builder().fullText("").pageTexts(List.of()).pageCount(1).build();
 
 	private ParseService serviceWith(AssetStorage storage, TextExtractor textExtractor) {
-		return serviceWith(storage, textExtractor, (ref, text) -> List.of());
+		return serviceWith(storage, textExtractor, (ref, text, layout) -> List.of());
 	}
 
 	private ParseService serviceWith(AssetStorage storage, TextExtractor textExtractor,
@@ -104,7 +104,7 @@ class ParseServiceExtractionFailureTest {
 		RecordingStorage storage = new RecordingStorage();
 		// 섹션 목록에 null이 섞이면 시작 페이지 매핑에서 NPE (우리 코드의 버그 상황)
 		ParseService service = serviceWith(storage, EMPTY_TEXT,
-			(ref, text) -> Arrays.asList((SectionAsset) null));
+			(ref, text, layout) -> Arrays.asList((SectionAsset) null));
 
 		assertThrows(NullPointerException.class,
 			() -> service.parse(PaperRef.builder().storageKey("key-1").build()));

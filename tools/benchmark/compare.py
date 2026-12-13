@@ -6,9 +6,9 @@ import argparse
 import sys
 
 from common import RUNS_DIR, read_json
-from scoring import KINDS, fmt_ratio
+from scoring import KINDS, SECTIONS, fmt_ratio
 
-KIND_KO = {"tables": "표", "figures": "그림"}
+KIND_KO = {"tables": "표", "figures": "그림", "sections": "섹션"}
 
 
 def load(tag: str) -> dict:
@@ -41,7 +41,9 @@ def main():
             continue
         if sa["papers"] != sb["papers"]:
             print(f"| {split} | (논문 수 다름 {sa['papers']}→{sb['papers']}) | | | | | |")
-        for kind in KINDS:
+        for kind in KINDS + (SECTIONS,):
+            if kind not in sa or kind not in sb:
+                continue
             x, y = sa[kind], sb[kind]
             print(f"| {split} | {KIND_KO[kind]} | {x['tp']}/{x['gt']} → {y['tp']}/{y['gt']} | "
                   f"{x['fp']} → {y['fp']} | {fmt_ratio(y['precision'])}{delta_pct(x['precision'], y['precision'])} | "
@@ -53,24 +55,26 @@ def main():
     gained, lost, new_fp, fixed_fp, gt_changed = [], [], [], [], []
     for aid in sorted(pa.keys() & pb.keys()):
         x, y = pa[aid], pb[aid]
-        for kind in KINDS:
+        both_sections = "tp" in x.get(SECTIONS, {}) and "tp" in y.get(SECTIONS, {})
+        for kind in KINDS + ((SECTIONS,) if both_sections else ()):
             if x[kind]["gt"] != y[kind]["gt"]:
                 gt_changed.append(f"{y['name']} {KIND_KO[kind]} 정답 {x[kind]['gt']}→{y[kind]['gt']}")
             tx, ty = set(x[kind]["tp_names"]), set(y[kind]["tp_names"])
-            gained += [f"{y['name']}: {n}" for n in sorted(ty - tx)]
-            lost += [f"{y['name']}: {n}" for n in sorted(tx - ty)]
+            label = "섹션 " if kind == SECTIONS else ""
+            gained += [f"{y['name']}: {label}{n}" for n in sorted(ty - tx)]
+            lost += [f"{y['name']}: {label}{n}" for n in sorted(tx - ty)]
             fx = {(i["caption"], i["reason"]) for i in x[kind]["fp_items"]}
             fy = {(i["caption"], i["reason"]) for i in y[kind]["fp_items"]}
-            new_fp += [f"{y['name']}: {c or 'null'}({r})" for c, r in sorted(fy - fx, key=str)]
-            fixed_fp += [f"{y['name']}: {c or 'null'}({r})" for c, r in sorted(fx - fy, key=str)]
+            new_fp += [f"{y['name']}: {label}{c or 'null'}({r})" for c, r in sorted(fy - fx, key=str)]
+            fixed_fp += [f"{y['name']}: {label}{c or 'null'}({r})" for c, r in sorted(fx - fy, key=str)]
 
     def section(title, items):
         print(f"\n## {title} ({len(items)})")
         for item in items:
             print(f"- {item}")
 
-    section("새로 맞힌 캡션", gained)
-    section("새로 놓친 캡션 (회귀)", lost)
+    section("새로 맞힌 것", gained)
+    section("새로 놓친 것 (회귀)", lost)
     section("새 오탐", new_fp)
     section("사라진 오탐", fixed_fp)
     if gt_changed:

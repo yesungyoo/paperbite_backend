@@ -6,9 +6,9 @@ from pathlib import Path
 
 from PIL import Image
 
-from scoring import KINDS, fmt_ratio
+from scoring import KINDS, SECTIONS, fmt_ratio
 
-KIND_KO = {"tables": "표", "figures": "그림"}
+KIND_KO = {"tables": "표", "figures": "그림", "sections": "섹션"}
 
 
 # ---------- 사람 측정값 비교 ----------
@@ -61,18 +61,21 @@ def expected_check(papers: list[dict], expected: dict | None) -> dict | None:
 # ---------- report.md ----------
 
 def write_markdown(summary: dict, path: Path) -> None:
-    lines = [f"# 표·그림 추출 측정: {summary['tag']}", "",
+    lines = [f"# 표·그림·섹션 추출 측정: {summary['tag']}", "",
              f"- 일시: {summary['created_at']}",
              f"- 서버: {summary['server_url']}",
              f"- 대상: {len(summary['papers'])}편 "
              f"(채점 {sum(p['status'] == 'ok' for p in summary['papers'])}편)",
-             "- 짝짓기: caption 이름 기준. 영역이 틀린 경우는 아래 의심 목록과 review.html로 확인", ""]
+             "- 짝짓기: caption 이름 기준. 영역이 틀린 경우는 아래 의심 목록과 review.html로 확인",
+             "- 섹션: 번호와 제목 기준 (두 줄 제목이 잘린 경우는 앞부분이 같으면 정탐)", ""]
 
     lines += ["## split별 합계", "",
               "| split | 종류 | 정탐/정답 | 추출 | 오탐 | 정밀도 | 재현율 | 개수 오차율 | 논문 | 시간(s) |",
               "|---|---|---|---|---|---|---|---|---|---|"]
     for split, agg in summary["splits"].items():
-        for kind in KINDS:
+        for kind in KINDS + (SECTIONS,):
+            if kind not in agg:
+                continue
             s = agg[kind]
             lines.append(f"| {split} | {KIND_KO[kind]} | {s['tp']}/{s['gt']} | {s['extracted']} | {s['fp']} | "
                          f"{fmt_ratio(s['precision'])} | {fmt_ratio(s['recall'])} | "
@@ -99,17 +102,20 @@ def write_markdown(summary: dict, path: Path) -> None:
         lines.append("")
 
     lines += ["## 논문별", "",
-              "| arXiv | 이름 | split | 표 정탐/정답 | 표 오탐 | 그림 정탐/정답 | 그림 오탐 | 의심 | 시간(s) | 상태 |",
-              "|---|---|---|---|---|---|---|---|---|---|"]
+              "| arXiv | 이름 | split | 표 정탐/정답 | 표 오탐 | 그림 정탐/정답 | 그림 오탐 | 섹션 정탐/정답 | 섹션 오탐 "
+              "| 의심 | 시간(s) | 상태 |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for p in summary["papers"]:
         if p["status"] != "ok":
-            lines.append(f"| {p['arxiv_id']} | {p['name']} | {p['split']} | - | - | - | - | - | "
+            lines.append(f"| {p['arxiv_id']} | {p['name']} | {p['split']} | - | - | - | - | - | - | - | "
                          f"{p.get('elapsed_sec') or '-'} | {p['status']}: {p.get('error', '')} |")
             continue
-        t, f = p["tables"], p["figures"]
-        state = "정답 검토 전" if not p["gt_reviewed"] else ""
+        t, f, s = p["tables"], p["figures"], p.get(SECTIONS, {})
+        sec = (f"{s['tp']}/{s['gt']} | {s['fp']}") if "tp" in s else "- | -"
+        state = ", ".join(x for x, pending in (("표·그림 정답 검토 전", not p["gt_reviewed"]),
+                                               ("섹션 정답 검토 전", not p.get("sections_reviewed", True))) if pending)
         lines.append(f"| {p['arxiv_id']} | {p['name']} | {p['split']} | {t['tp']}/{t['gt']} | {t['fp']} | "
-                     f"{f['tp']}/{f['gt']} | {f['fp']} | {len(p['suspicious'])} | {p['elapsed_sec']} | {state} |")
+                     f"{f['tp']}/{f['gt']} | {f['fp']} | {sec} | {len(p['suspicious'])} | {p['elapsed_sec']} | {state} |")
     lines.append("")
 
     details = []
@@ -117,7 +123,7 @@ def write_markdown(summary: dict, path: Path) -> None:
         if p["status"] != "ok":
             continue
         parts = []
-        for kind in KINDS:
+        for kind in KINDS + ((SECTIONS,) if "tp" in p.get(SECTIONS, {}) else ()):
             s = p[kind]
             if s["fn_names"]:
                 parts.append(f"  - {KIND_KO[kind]} 놓침: {', '.join(s['fn_names'])}")
@@ -127,7 +133,7 @@ def write_markdown(summary: dict, path: Path) -> None:
         if parts:
             details += [f"- **{p['name']}** ({p['arxiv_id']})", *parts]
     if details:
-        lines += ["### 놓친 캡션·오탐", "", *details, ""]
+        lines += ["### 놓친 것·오탐", "", *details, ""]
 
     lines += ["## 의심 이미지", ""]
     sus = [(p, s) for p in summary["papers"] if p["status"] == "ok" for s in p["suspicious"]]
@@ -142,12 +148,16 @@ def write_markdown(summary: dict, path: Path) -> None:
     lines.append("")
 
     lines += ["## 정답 검토 필요", ""]
-    pending = [p for p in summary["papers"] if p.get("gt_reviewed") is False]
+    pending = [p for p in summary["papers"]
+               if p.get("gt_reviewed") is False or p.get("sections_reviewed") is False]
     if pending:
         for p in pending:
-            lines.append(f"- {p['name']} ({p['arxiv_id']}): bench/gt/{p['arxiv_id']}.json "
-                         f"확인 후 \"reviewed\": true")
-            for r in p.get("gt_review", []):
+            keys = [k for k, todo in (("\"reviewed\": true", p.get("gt_reviewed") is False),
+                                      ("\"sections_reviewed\": true", p.get("sections_reviewed") is False)) if todo]
+            lines.append(f"- {p['name']} ({p['arxiv_id']}): bench/gt/{p['arxiv_id']}.json 확인 후 {', '.join(keys)}")
+            reviews = (p.get("gt_review", []) if p.get("gt_reviewed") is False else []) + \
+                      (p.get("section_review", []) if p.get("sections_reviewed") is False else [])
+            for r in reviews:
                 where = f"p.{r['page']}" if r.get("page") else ""
                 text = f" — `{r['text']}`" if r.get("text") else ""
                 lines.append(f"  - {r.get('name') or ''} {where} {r['reason']}{text}")
@@ -155,12 +165,12 @@ def write_markdown(summary: dict, path: Path) -> None:
         lines.append("없음")
     lines.append("")
 
-    lines += ["## 섹션 (참고, 채점 안 함)", ""]
+    lines += ["## 추출한 섹션 제목", ""]
     for p in summary["papers"]:
-        sec = p.get("sections")
+        sec = p.get(SECTIONS)
         if sec is not None:
             titles = " / ".join(sec["titles"]) if sec["titles"] else "-"
-            lines.append(f"- **{p['name']}** {sec['count']}개: {titles}")
+            lines.append(f"- **{p['name']}** {len(sec['titles'])}개: {titles}")
     lines.append("")
 
     path.write_text("\n".join(lines), encoding="utf-8", newline="\n")

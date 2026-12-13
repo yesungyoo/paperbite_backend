@@ -1,7 +1,11 @@
-"""caption 이름 기준 짝짓기와 지표 계산"""
+"""caption 이름 기준 짝짓기와 지표 계산 (섹션은 번호·제목 기준)"""
+import re
+
 from common import canonical_name
 
 KINDS = ("tables", "figures")
+SECTIONS = "sections"
+SECTION_TITLE_RE = re.compile(r"^\s*(\d+)\s+(.*)$")
 
 
 def score_kind(extracted: list[dict], gt_entries: list[dict]) -> dict:
@@ -36,6 +40,53 @@ def score_kind(extracted: list[dict], gt_entries: list[dict]) -> dict:
     })
 
 
+def score_sections(titles: list[str], gt_sections: list[dict]) -> dict:
+    """추출한 섹션 제목("3 Model Architecture")을 정답 섹션 번호·제목과 비교
+
+    TP: 번호가 같고 제목이 같거나 한쪽이 다른 쪽의 앞부분 (두 줄 제목이 잘린 경우)
+    FP: 정답에 없는 제목 (본문 줄을 제목으로 잡은 것, FULL_TEXT 포함), 같은 섹션의 두 번째부터
+    """
+    gt_names = [f"{e['no']} {e['title']}" for e in gt_sections]
+    seen: set[int] = set()
+    tp_names, fp_items = [], []
+    for index, title in enumerate(titles):
+        info = {"caption": title, "index": index, "imagePath": None, "sectionOrder": index + 1}
+        m = SECTION_TITLE_RE.match(title or "")
+        match = None
+        if m:
+            no, got = int(m.group(1)), _norm(m.group(2))
+            for i, e in enumerate(gt_sections):
+                want = _norm(e["title"])
+                if e["no"] == no and got and want and (got.startswith(want) or want.startswith(got)):
+                    match = i
+                    break
+        if match is None:
+            fp_items.append({**info, "reason": "정답에 없음"})
+        elif match in seen:
+            fp_items.append({**info, "reason": "중복"})
+        else:
+            seen.add(match)
+            tp_names.append(gt_names[match])
+    fn_names = [n for i, n in enumerate(gt_names) if i not in seen]
+    return with_metrics({
+        "gt": len(gt_names), "extracted": len(titles),
+        "tp": len(tp_names), "fp": len(fp_items), "fn": len(fn_names),
+        "abs_diff": abs(len(titles) - len(gt_names)),
+        "tp_names": tp_names, "fp_items": fp_items, "fn_names": fn_names,
+        "titles": titles,
+    })
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def scored_kinds(paper_results: list[dict]) -> tuple[str, ...]:
+    """채점된 종류. 섹션은 모든 논문에 섹션 정답이 있을 때만"""
+    has_sections = bool(paper_results) and all("tp" in p.get(SECTIONS, {}) for p in paper_results)
+    return KINDS + ((SECTIONS,) if has_sections else ())
+
+
 def with_metrics(s: dict) -> dict:
     s["precision"] = s["tp"] / (s["tp"] + s["fp"]) if s["tp"] + s["fp"] else None
     s["recall"] = s["tp"] / s["gt"] if s["gt"] else None
@@ -48,7 +99,7 @@ def aggregate(paper_results: list[dict]) -> dict:
     """채점된 논문들의 합계 (표·그림 각각)"""
     out = {"papers": len(paper_results),
            "elapsed_sec": round(sum(p.get("elapsed_sec") or 0 for p in paper_results), 1)}
-    for kind in KINDS:
+    for kind in scored_kinds(paper_results):
         total = {k: 0 for k in ("gt", "extracted", "tp", "fp", "fn", "abs_diff")}
         for p in paper_results:
             for k in total:

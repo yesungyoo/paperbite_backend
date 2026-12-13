@@ -1,6 +1,7 @@
 package dddan.paper_summary.parse.domain.section;
 
 import dddan.paper_summary.parse.domain.model.SectionAsset;
+import dddan.paper_summary.parse.domain.section.SectionHeadings.Heading;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,6 +12,9 @@ import java.util.regex.Pattern;
  * 논문 텍스트를 번호 헤더("1 Introduction") 기준으로 섹션으로 나눈다.
  * - 페이지별 텍스트를 받으면, 헤더를 찾은 페이지를 섹션 시작 페이지(startPage)로 함께 기록한다.
  *   (본문 분리와 시작 페이지 탐지가 같은 규칙·같은 한 번의 순회로 이뤄지므로 둘이 어긋나지 않는다)
+ * - 글자 모양으로 찾은 제목 줄(SectionHeadings)이 있으면 그 줄만 헤더로 본다.
+ *   (번호로 시작하는 본문 문장, 각주 URL, 알고리즘 단계, 표·그림 속 글자를 헤더로 잡지 않도록)
+ *   제목 줄을 못 찾았거나 그 줄로 섹션을 하나도 못 나누면 아래 글자 규칙으로 판단한다.
  * - 헤더 패턴에 맞지만 제목 필터를 통과하지 못한 줄(연도로 시작하는 문장, 표 숫자 행 등)은 본문으로 취급한다.
  * - 번호 헤더를 하나도 찾지 못하면(텍스트가 비어 있는 경우 포함) FULL_TEXT 섹션 하나를 만든다.
  * - 첫 번호 헤더 전 텍스트(표지·저자·Abstract·목차)는 버린다.
@@ -56,17 +60,30 @@ public final class SectionSplitter {
 	 * 페이지별 텍스트로 섹션을 나누고 시작 페이지를 기록한다. (pageTexts의 index+1 = 페이지 번호)
 	 */
 	public static List<SectionAsset> split(Long paperId, List<String> pageTexts) {
-		return splitPages(paperId, pageTexts != null ? pageTexts : List.of(), true);
+		return split(paperId, pageTexts, List.of());
+	}
+
+	/**
+	 * 페이지별 텍스트를 글자 모양으로 찾은 제목 줄 기준으로 나눈다. (제목 줄이 없으면 글자 규칙)
+	 */
+	public static List<SectionAsset> split(Long paperId, List<String> pageTexts, List<Heading> headings) {
+		List<String> pages = pageTexts != null ? pageTexts : List.of();
+		if (headings != null && !headings.isEmpty()) {
+			List<SectionAsset> styled = splitPages(paperId, pages, true, headings);
+			if (!isFullTextOnly(styled)) return styled;
+		}
+		return splitPages(paperId, pages, true, List.of());
 	}
 
 	/**
 	 * 페이지 정보 없이 전체 텍스트로 섹션을 나눈다. (startPage는 0)
 	 */
 	public static List<SectionAsset> split(Long paperId, String fullText) {
-		return splitPages(paperId, List.of(fullText != null ? fullText : ""), false);
+		return splitPages(paperId, List.of(fullText != null ? fullText : ""), false, List.of());
 	}
 
-	private static List<SectionAsset> splitPages(Long paperId, List<String> pages, boolean pageAware) {
+	private static List<SectionAsset> splitPages(Long paperId, List<String> pages, boolean pageAware,
+		List<Heading> headings) {
 		List<SectionAsset> sections = new ArrayList<>();
 
 		String currentTitle = null;
@@ -100,8 +117,12 @@ public final class SectionSplitter {
 					String title = m.group(2).trim();
 					Integer no = parseSectionNo(m.group(1));
 
-					// 필터를 통과하지 못하면 헤더가 아닐 뿐, 줄은 아래에서 본문으로 누적
-					if (no != null && no < MAX_SECTION_NO && isHeaderTitle(title)) {
+					// 제목 줄이 있으면 그 줄인지로, 없으면 제목 필터로 판단
+					// (통과하지 못하면 헤더가 아닐 뿐, 줄은 아래에서 본문으로 누적)
+					boolean candidate = headings.isEmpty()
+						? no != null && no < MAX_SECTION_NO && isHeaderTitle(title)
+						: no != null && isStyledHeading(headings, p + 1, line);
+					if (candidate) {
 						// 첫 섹션은 1만 허용, 이후는 이전 번호보다 크고 최대 +2까지
 						if (lastAcceptedSectionNo == null) {
 							isValidTopHeader = (no == 1);
@@ -158,6 +179,14 @@ public final class SectionSplitter {
 		}
 
 		return sections;
+	}
+
+	private static boolean isStyledHeading(List<Heading> headings, int pageNumber, String line) {
+		return headings.stream().anyMatch(h -> SectionHeadings.matches(h, pageNumber, line));
+	}
+
+	private static boolean isFullTextOnly(List<SectionAsset> sections) {
+		return sections.size() == 1 && FULL_TEXT_TITLE.equals(sections.getFirst().getTitle());
 	}
 
 	private static SectionAsset section(Long paperId, int order, String title, StringBuilder content, int startPage) {
