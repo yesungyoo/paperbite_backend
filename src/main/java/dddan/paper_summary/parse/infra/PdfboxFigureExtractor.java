@@ -85,7 +85,7 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 
 		for (Caption caption : captions) {   // 문서 순서라 같은 페이지는 한 번만 렌더링
 			PageLayout page = pages.get(caption.pageNumber());
-			log.info(
+			log.debug(
 				"[FIGURE-START] caption={} page={} detail={}",
 				caption.name(),
 				caption.pageNumber(),
@@ -102,7 +102,7 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 					caption.name());
 				continue;
 			}
-			log.info("[FIGURE-REGION] caption={} region={}",
+			log.debug("[FIGURE-REGION] caption={} region={}",
 				caption.name(), region.get());
 
 			if (renderedPage != caption.pageNumber()) {
@@ -116,7 +116,7 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 					caption.name());
 				continue;
 			}
-			log.info("[FIGURE-CROP] caption={} width={} height={} region={}",
+			log.debug("[FIGURE-CROP] caption={} width={} height={} region={}",
 				caption.name(),
 				cropped.getWidth(),
 				cropped.getHeight(),

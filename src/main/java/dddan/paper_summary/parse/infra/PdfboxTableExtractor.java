@@ -141,13 +141,8 @@ public class PdfboxTableExtractor implements TableExtractor {
                     if (childTable != null) {
                         var quality = TabulaMapper.inspect(childTable, true);
                         auditCsv(caption.name(), panel.label(), quality);
-                        var repair = TabulaMapper.repairMergedRows(childTable, quality);
-                        childCsv = quality.removedColumns().isEmpty() && repair.repairedLabels() == 0
-                            ? TabulaMapper.toCSV(childTable) : CsvStructure.serialize(repair.rows());
-                        if (repair.repairedLabels() > 0) {
-                            log.info("[TABLE-CSV-MERGED-ROWS] caption={} label={} repairedLabels={} rowsBefore={} rowsAfter={}",
-                                caption.name(), panel.label(), repair.repairedLabels(), quality.rows().size(), repair.rows().size());
-                        }
+                        childCsv = quality.removedColumns().isEmpty()
+                            ? TabulaMapper.toCSV(childTable) : CsvStructure.serialize(quality.rows());
                     }
                     if (childCsv != null && qualityHasData(childTable)) {
                         Path path = childDir.resolve("table.csv");
@@ -163,12 +158,12 @@ public class PdfboxTableExtractor implements TableExtractor {
                 Files.writeString(descriptionPath, panel.description(), StandardCharsets.UTF_8);
                 subTables.add(new SubTableAsset(panel.label(), panel.description(), toRegion(data),
                     toRegion(panel.descriptionRegion()), childCsvPath, childImagePath, descriptionPath.toString()));
-                log.info("[TABLE-SUBTABLE-EXTRACT] caption={} label={} csv={} png={}", caption.name(),
+                log.debug("[TABLE-SUBTABLE-EXTRACT] caption={} label={} csv={} png={}", caption.name(),
                     panel.label(), childCsvPath != null, childImagePath != null);
             }
             boolean childAvailable = subTables.stream()
                 .anyMatch(c -> c.tablePath() != null || c.imagePath() != null);
-            log.info("[TABLE-ASSETS] caption={} csv={} png={} childAvailable={}",
+            log.debug("[TABLE-ASSETS] caption={} csv={} png={} childAvailable={}",
                 caption.name(), csvPath != null, imagePath != null, childAvailable);
             if (csvPath == null && imagePath == null && !childAvailable) continue;
             seq++;
@@ -227,7 +222,7 @@ public class PdfboxTableExtractor implements TableExtractor {
     }
 
     private static void auditCsv(String caption, String label, CsvStructure.Result q) {
-        log.info("[TABLE-CSV-QUALITY] caption={} label={} rows={} columns={} removedColumns={} labelOnlyRows={} emptyHeaderCells={} ragged={} nonBlankCells={}",
+        log.debug("[TABLE-CSV-QUALITY] caption={} label={} rows={} columns={} removedColumns={} labelOnlyRows={} emptyHeaderCells={} ragged={} nonBlankCells={}",
             caption, label, q.rows().size(), q.originalColumns(), q.removedColumns(), q.labelOnlyRows(),
             q.emptyHeaderCells(), q.ragged(), q.nonBlankCells());
         if (q.labelOnlyRows() > 0 || q.ragged()) {

@@ -38,15 +38,4 @@ final class TabulaMapper {
         });
         return CsvStructure.inspect(rows, compactSubTable);
     }
-    static MergedRowRepair.Result repairMergedRows(Table table, CsvStructure.Result quality) {
-        List<Double> centers = new ArrayList<>();
-        for (var row : table.getRows()) {
-            // Median of nonempty cell centers, excluding placeholder rectangles.
-            var ys = row.stream().filter(c -> !c.getText().isBlank() && c.getHeight() > 0)
-                .map(c -> c.getTop() + c.getHeight() / 2.0).sorted().toList();
-            int n = ys.size();
-            centers.add(n == 0 ? Double.NaN : (ys.get((n-1)/2) + ys.get(n/2))/2.0);
-        }
-        return MergedRowRepair.repair(quality.rows(), centers);
-    }
 }
