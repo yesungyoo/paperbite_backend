@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  *   (본문 분리와 시작 페이지 탐지가 같은 규칙·같은 한 번의 순회로 이뤄지므로 둘이 어긋나지 않는다)
  * - 헤더 패턴에 맞지만 제목 필터를 통과하지 못한 줄(연도로 시작하는 문장, 표 숫자 행 등)은 본문으로 취급한다.
  * - 번호 헤더를 하나도 찾지 못하면(텍스트가 비어 있는 경우 포함) FULL_TEXT 섹션 하나를 만든다.
- * - 목차·Abstract 건너뛰기는 첫 번호 헤더 전에만 적용한다.
+ * - 첫 번호 헤더 전 텍스트(표지·저자·Abstract·목차)는 버린다.
  *
  * NOTE:
  * 숫자 없는 섹션 헤더(예: "Introduction")나 로마 숫자 헤더는 지원하지 않는다.
@@ -43,18 +43,6 @@ public final class SectionSplitter {
 	private static final Pattern TOC_DOTS_PAGE_PATTERN =
 		Pattern.compile("^\\s*(?:\\d+(?:\\.\\d+)*|[A-Z]|Appendix\\s+[A-Z])\\s+.+?\\.{2,}\\s*\\d+\\s*$",
 			Pattern.CASE_INSENSITIVE);
-
-	/** 목차 시작 감지(블록 스킵용) */
-	private static final Pattern TOC_START_PATTERN =
-		Pattern.compile("^\\s*(contents|table\\s+of\\s+contents)\\s*$", Pattern.CASE_INSENSITIVE);
-
-	/**
-	 * Abstract 시작 감지
-	 * - "Abstract" 단독 줄, 또는 "Abstract." / "Abstract:" / "Abstract—" 처럼 구두점이 붙은 경우만 인정
-	 * - "abstract syntax tree ..." 같은 일반 문장은 제외
-	 */
-	private static final Pattern ABSTRACT_START_PATTERN =
-		Pattern.compile("^\\s*abstract\\s*(?:[.:\\-\u2013\u2014].*)?$", Pattern.CASE_INSENSITIVE);
 
 	/** References 이후는 섹션에 포함하지 않음 */
 	private static final Pattern REFERENCES_PATTERN =
@@ -86,9 +74,6 @@ public final class SectionSplitter {
 		StringBuilder currentContent = new StringBuilder();
 		int sectionOrder = 0;
 
-		boolean skippingTocBlock = false;
-		boolean skippingAbstractBlock = false;
-
 		Integer lastAcceptedSectionNo = null;
 
 		pageLoop:
@@ -101,22 +86,6 @@ public final class SectionSplitter {
 
 				// 목차 점선+페이지번호 제거
 				if (TOC_DOTS_PAGE_PATTERN.matcher(line).matches()) continue;
-
-				// 목차·Abstract 블록은 첫 섹션 헤더 전에만 건너뜀
-				// (본문 안의 "abstract ..." 줄이나 "Contents" 줄로 본문이 사라지지 않도록)
-				boolean beforeFirstSection = (currentTitle == null);
-
-				// 목차 블록 시작
-				if (beforeFirstSection && !skippingTocBlock && TOC_START_PATTERN.matcher(line).matches()) {
-					skippingTocBlock = true;
-					continue;
-				}
-
-				// Abstract 시작
-				if (beforeFirstSection && !skippingAbstractBlock && ABSTRACT_START_PATTERN.matcher(line).matches()) {
-					skippingAbstractBlock = true;
-					continue;
-				}
 
 				// References 만나면 종료
 				if (REFERENCES_PATTERN.matcher(line).matches()) break pageLoop;
@@ -148,16 +117,6 @@ public final class SectionSplitter {
 					}
 				}
 
-				// 목차/Abstract 스킵 처리 (유효 헤더 만나면 종료)
-				if (skippingTocBlock) {
-					if (isValidTopHeader) skippingTocBlock = false;
-					else continue;
-				}
-				if (skippingAbstractBlock) {
-					if (isValidTopHeader) skippingAbstractBlock = false;
-					else continue;
-				}
-
 				// 유효한 top-level 헤더면 섹션 전환
 				if (isValidTopHeader) {
 					if (currentTitle != null) {
@@ -173,7 +132,7 @@ public final class SectionSplitter {
 					continue;
 				}
 
-				// 첫 유효 섹션 전 텍스트는 버림(표지/저자/키워드 등)
+				// 첫 유효 섹션 전 텍스트는 버림 (표지·저자·Abstract·목차 등)
 				if (currentTitle == null) continue;
 
 				// 본문 누적

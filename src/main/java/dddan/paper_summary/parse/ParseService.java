@@ -29,7 +29,8 @@ import java.util.stream.Stream;
  * policy:
  * - ParseService는 저장소 구현(GCS 등)을 몰라야 한다.
  * - 업로드는 AssetStorage(store)가 담당하고, 반환값은 objectName(papers/{key}/...)이다.
- * - 추출 중 예외는 종류와 관계없이 PARSE 실패로 반환한다. (손상·특이한 PDF에서 라이브러리가 던지는 런타임 예외 포함)
+ * - 추출기 호출 중 예외는 종류와 관계없이 PARSE 실패로 반환한다. (손상·특이한 PDF에서 라이브러리가 던지는 런타임 예외 포함)
+ * - 추출 이후 매핑 단계의 예외는 서버 오류(500)로 남겨 PDF 문제와 구분한다.
  * - 업로드 도중 실패하면 같은 키로 저장된 자산을 모두 지우고 STORAGE 실패로 반환한다.
  * - 추출 중간 파일은 요청별 작업 폴더에 쓰고, 업로드가 끝나면 삭제한다.
  * - AI 분석 등 후속 흐름은 상위 서비스(PaperAnalysisService)가 조율한다.
@@ -72,19 +73,18 @@ public class ParseService implements ParseUseCase {
 	}
 
 	private ParseResult doParse(PaperRef ref) {
-		// 1~3) 추출과 섹션 매핑 (어떤 예외든 PARSE 실패)
+		// 1) 추출 (추출기 호출 중 어떤 예외든 PARSE 실패, tablePath/imagePath는 우선 작업 폴더 경로)
 		TextAsset text;
 		List<SectionAsset> sections;
-		List<TableAsset> mappedTables;
-		List<FigureAsset> mappedFigures;
+		List<TableAsset> tables;
+		List<FigureAsset> figures;
 		List<PageImageAsset> formulaPages;
 
 		try {
-			// 1) 추출 (tablePath/imagePath는 우선 작업 폴더 경로)
 			text = textExtractor.extract(ref);
 			sections = sectionTextExtractor.extract(ref, text);
-			List<TableAsset> tables = tableExtractor.extract(ref);
-			List<FigureAsset> figures = figureExtractor.extract(ref);
+			tables = tableExtractor.extract(ref);
+			figures = figureExtractor.extract(ref);
 
 			// 수식 페이지를 찾아 그 페이지만 렌더링
 			Set<Integer> formulaPageNumbers = formulaPageDetector.detect(ref);
@@ -99,27 +99,6 @@ public class ParseService implements ParseUseCase {
 				formulaPageNumbers
 			);
 
-			// 2) 섹션 시작 페이지 (섹션을 나눌 때 같은 규칙으로 함께 기록됨)
-			Map<Integer, Integer> startPageMap = (sections == null) ? Map.of()
-				: sections.stream()
-				.filter(s -> s.getStartPage() > 0)
-				.collect(Collectors.toMap(SectionAsset::getSectionOrder, SectionAsset::getStartPage, (a, b) -> a));
-
-			if (!startPageMap.isEmpty()) {
-				String mapStr = startPageMap.entrySet().stream()
-					.sorted(Map.Entry.comparingByKey())
-					.map(e -> "sec" + e.getKey() + "->p" + e.getValue())
-					.collect(Collectors.joining(", "));
-				log.info("[MAP] paperId={} sectionStartPages: {}", ref.getPaperId(), mapStr);
-			} else {
-				log.warn("[MAP] paperId={} sectionStartPages: (empty)", ref.getPaperId());
-			}
-
-			// 3) tables/figures에 sectionOrder 채우기
-			SectionOrderFiller.Result mapped = SectionOrderFiller.fill(startPageMap, tables, figures);
-			mappedTables = mapped.getTables();
-			mappedFigures = mapped.getFigures();
-
 		} catch (DomainException e) {
 			log.error("[PARSE] paperId={} failed: {}", ref.getPaperId(), e.getMessage(), e);
 			return ParseResult.error(ref.getPaperId(), e.getMessage());
@@ -128,6 +107,28 @@ public class ParseService implements ParseUseCase {
 			log.error("[PARSE] paperId={} unexpected extraction error", ref.getPaperId(), e);
 			return ParseResult.error(ref.getPaperId(), "EXTRACTION_FAILED: " + e.getClass().getSimpleName());
 		}
+
+		// 2) 섹션 시작 페이지 (섹션을 나눌 때 같은 규칙으로 함께 기록됨)
+		//    여기부터는 우리 코드만 실행되므로 예외는 잡지 않고 서버 오류(500)로 둔다
+		Map<Integer, Integer> startPageMap = (sections == null) ? Map.of()
+			: sections.stream()
+			.filter(s -> s.getStartPage() > 0)
+			.collect(Collectors.toMap(SectionAsset::getSectionOrder, SectionAsset::getStartPage, (a, b) -> a));
+
+		if (!startPageMap.isEmpty()) {
+			String mapStr = startPageMap.entrySet().stream()
+				.sorted(Map.Entry.comparingByKey())
+				.map(e -> "sec" + e.getKey() + "->p" + e.getValue())
+				.collect(Collectors.joining(", "));
+			log.info("[MAP] paperId={} sectionStartPages: {}", ref.getPaperId(), mapStr);
+		} else {
+			log.warn("[MAP] paperId={} sectionStartPages: (empty)", ref.getPaperId());
+		}
+
+		// 3) tables/figures에 sectionOrder 채우기
+		SectionOrderFiller.Result mapped = SectionOrderFiller.fill(startPageMap, tables, figures);
+		List<TableAsset> mappedTables = mapped.getTables();
+		List<FigureAsset> mappedFigures = mapped.getFigures();
 
 		// 4) 업로드 (실패하면 이 키로 저장된 자산을 전부 지우고 STORAGE 실패)
 		String paperIdForStorage = resolveStorageKey(ref); // 서버가 정한 키 또는 요청별 UUID

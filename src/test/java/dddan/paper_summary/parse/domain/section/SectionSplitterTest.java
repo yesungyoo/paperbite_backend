@@ -128,12 +128,14 @@ class SectionSplitterTest {
 	}
 
 	@Test
-	@DisplayName("첫 번호 헤더 전의 Abstract 블록은 건너뛴다")
-	void skipsAbstractBeforeFirstHeader() {
+	@DisplayName("첫 번호 헤더 전 텍스트(표지·Abstract·목차)는 버린다")
+	void dropsTextBeforeFirstHeader() {
 		String text = String.join("\n",
 			"Paper Title",
 			"Abstract\u2014We propose a model.",
 			"It improves results by 2 points.",
+			"Contents",
+			"Introduction",
 			"1 Introduction",
 			"intro body");
 

@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
  * 지원 형식:
  * - 신형 ID: 1706.03762, 1706.03762v7
  * - 구형 ID: hep-th/9711200, math.GT/0309136v2
- * - arXiv:{id} 접두어
+ * - arXiv:{id} 접두어, 인용 표기 뒤의 분류(예: "arXiv:1706.03762v7 [cs.CL]")
  * - https://arxiv.org/abs/{id}, /pdf/{id}(.pdf), /html/{id}, 끝 슬래시·쿼리·프래그먼트 포함
  * arXiv가 아닌 URL이거나 ID 형식이 아니면 빈 값을 반환한다.
  */
@@ -30,6 +30,10 @@ public final class ArxivIdExtractor {
 
 		// arXiv: 접두어 제거
 		s = ARXIV_ID_PREFIX.matcher(s).replaceFirst("");
+
+		// 공백 뒤 내용 제거 (인용 표기의 "[cs.CL]" 등)
+		String[] parts = s.split("\\s+", 2);
+		s = parts[0];
 
 		// 쿼리·프래그먼트 제거
 		int cut = indexOfFirst(s, '?', '#');
