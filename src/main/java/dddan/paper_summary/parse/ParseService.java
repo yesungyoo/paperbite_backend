@@ -29,8 +29,8 @@ import java.util.stream.Stream;
  * 논문 PDF 파싱을 담당하는 Application Service
  * policy:
  * - ParseService는 저장소 구현(GCS 등)을 몰라야 한다.
- * - 업로드/경로 생성은 AssetStorage(store)가 담당한다.
- * - ParseResult에는 저장소가 반환한 경로가 들어간다(gcs: public URL, local: 저장 키 경로).
+ * - 업로드는 AssetStorage(store)가 담당하고, 반환값은 objectName(papers/{key}/...)이다.
+ * - 업로드 도중 실패하면 같은 키로 저장된 자산을 모두 지우고 STORAGE 실패로 반환한다.
  * - 추출 중간 파일은 요청별 작업 폴더에 쓰고, 업로드가 끝나면 삭제한다.
  * - AI 분석 등 후속 흐름은 상위 서비스(PaperAnalysisService)가 조율한다.
  */
@@ -72,16 +72,23 @@ public class ParseService implements ParseUseCase {
 	}
 
 	private ParseResult doParse(PaperRef ref) {
+		// 1~3) 추출과 섹션 매핑 (실패하면 PARSE 실패)
+		TextAsset text;
+		List<SectionAsset> sections;
+		List<TableAsset> mappedTables;
+		List<FigureAsset> mappedFigures;
+		List<PageImageAsset> formulaPages;
+
 		try {
 			// 1) 추출 (tablePath/imagePath는 우선 작업 폴더 경로)
-			TextAsset text = textExtractor.extract(ref);
-			List<SectionAsset> sections = sectionTextExtractor.extract(ref, text);
+			text = textExtractor.extract(ref);
+			sections = sectionTextExtractor.extract(ref, text);
 			List<TableAsset> tables = tableExtractor.extract(ref);
 			List<FigureAsset> figures = figureExtractor.extract(ref);
 
 			// 수식 페이지를 찾아 그 페이지만 렌더링
 			Set<Integer> formulaPageNumbers = formulaPageDetector.detect(ref);
-			List<PageImageAsset> formulaPages = pageImageExtractor.render(ref, formulaPageNumbers);
+			formulaPages = pageImageExtractor.render(ref, formulaPageNumbers);
 
 			log.info("[PARSE] paperId={} extracted: pages={}, sections={}, tables={}, figures={}, formulaPages={}",
 				ref.getPaperId(),
@@ -111,45 +118,42 @@ public class ParseService implements ParseUseCase {
 
 			// 3) tables/figures에 sectionOrder 채우기
 			SectionOrderFiller.Result mapped = SectionOrderFiller.fill(startPageMap, tables, figures);
-			List<TableAsset> mappedTables = mapped.getTables();
-			List<FigureAsset> mappedFigures = mapped.getFigures();
-
-			// ---- DEBUG: 매핑 결과 샘플 ----
-			if (mappedTables != null && !mappedTables.isEmpty()) {
-				mappedTables.stream().limit(5).forEach(t ->
-					log.info("[MAP][TABLE] paperId={} page={} -> sectionOrder={} path={}",
-						ref.getPaperId(), t.getPageNumber(), t.getSectionOrder(), safeTail(t.getTablePath()))
-				);
-			}
-			if (mappedFigures != null && !mappedFigures.isEmpty()) {
-				mappedFigures.stream().limit(5).forEach(f ->
-					log.info("[MAP][FIG] paperId={} page={} -> sectionOrder={} path={}",
-						ref.getPaperId(), f.getPageNumber(), f.getSectionOrder(), safeTail(f.getImagePath()))
-				);
-			}
-
-			// 4) 업로드 후 저장소 경로로 치환 (저장/경로 생성은 assetStorage.store()가 담당)
-			String paperIdForStorage = resolveStorageKey(ref); // 서버가 정한 키 또는 요청별 UUID
-			log.info("[PARSE] paperId={} storageKey={}", ref.getPaperId(), paperIdForStorage);
-			List<TableAsset> uploadedTables = uploadTables(ref, paperIdForStorage, mappedTables);
-			List<FigureAsset> uploadedFigures = uploadFigures(ref, paperIdForStorage, mappedFigures);
-			List<PageImageAsset> uploadedFormulaPages = uploadFormulaPages(ref, paperIdForStorage, formulaPages);
-
-			// 5) 최종 결과
-			return ParseResult.success(
-				ref.getPaperId(),
-				paperIdForStorage,
-				text,
-				sections,
-				uploadedTables,
-				uploadedFigures,
-				uploadedFormulaPages
-			);
+			mappedTables = mapped.getTables();
+			mappedFigures = mapped.getFigures();
 
 		} catch (DomainException e) {
 			log.error("[PARSE] paperId={} failed: {}", ref.getPaperId(), e.getMessage(), e);
 			return ParseResult.error(ref.getPaperId(), e.getMessage());
 		}
+
+		// 4) 업로드 (실패하면 이 키로 저장된 자산을 전부 지우고 STORAGE 실패)
+		String paperIdForStorage = resolveStorageKey(ref); // 서버가 정한 키 또는 요청별 UUID
+		log.info("[PARSE] paperId={} storageKey={}", ref.getPaperId(), paperIdForStorage);
+
+		List<TableAsset> uploadedTables;
+		List<FigureAsset> uploadedFigures;
+		List<PageImageAsset> uploadedFormulaPages;
+		try {
+			uploadedTables = uploadTables(ref, paperIdForStorage, mappedTables);
+			uploadedFigures = uploadFigures(ref, paperIdForStorage, mappedFigures);
+			uploadedFormulaPages = uploadFormulaPages(ref, paperIdForStorage, formulaPages);
+		} catch (RuntimeException e) {   // 저장소 실패(DomainException), 작업 파일 읽기 실패(UncheckedIOException)
+			log.error("[PARSE] paperId={} storageKey={} upload failed: {}",
+				ref.getPaperId(), paperIdForStorage, e.getMessage(), e);
+			deleteStoredAssets(paperIdForStorage);
+			return ParseResult.storageError(ref.getPaperId(), e.getMessage());
+		}
+
+		// 5) 최종 결과
+		return ParseResult.success(
+			ref.getPaperId(),
+			paperIdForStorage,
+			text,
+			sections,
+			uploadedTables,
+			uploadedFigures,
+			uploadedFormulaPages
+		);
 	}
 
 	// =========================
@@ -168,7 +172,6 @@ public class ParseService implements ParseUseCase {
 			byte[] bytes = readBytes(localPath);
 			int index = seq.getAndIncrement();
 
-			// 저장 경로는 저장소가 종류·키·순번으로 정함, store()는 접근 경로/URL 반환
 			String storedPath = assetStorage.store(bytes, AssetType.TABLE_CSV, paperIdForStorage, index);
 
 			return TableAsset.builder()
@@ -220,6 +223,18 @@ public class ParseService implements ParseUseCase {
 				.imagePath(storedPath)
 				.build();
 		}).toList();
+	}
+
+	/**
+	 * 업로드 실패 시 이미 저장된 자산 정리. 정리 실패는 로그만 남긴다. (원래 실패를 가리지 않도록)
+	 */
+	private void deleteStoredAssets(String paperKey) {
+		try {
+			assetStorage.deleteAll(paperKey);
+			log.info("[PARSE] storageKey={} stored assets deleted after upload failure", paperKey);
+		} catch (RuntimeException e) {
+			log.warn("[PARSE] storageKey={} cleanup failed: {}", paperKey, e.getMessage(), e);
+		}
 	}
 
 	/**

@@ -4,6 +4,7 @@ import dddan.paper_summary.analysis.PaperAnalysisService;
 import dddan.paper_summary.analysis.dto.PaperAnalysisResponse;
 import dddan.paper_summary.common.error.ApiException;
 import dddan.paper_summary.parse.controller.ParseDtoMapper;
+import dddan.paper_summary.parse.controller.ParseFailureMapper;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -65,9 +66,8 @@ public class PaperAnalysisController {
 			PaperAnalysisService.Result result = analysisService.analyze(ref, paperTitle);
 			if (!result.parseResult().isSuccess()) {
 				// 파싱이 실패하면 AI 분석도 할 수 없으므로 실패로 응답
-				throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "PARSE_FAILED", "PDF를 파싱할 수 없습니다.");
+				throw ParseFailureMapper.toApiException(result.parseResult());
 			}
-
 			return ResponseEntity.ok(new PaperAnalysisResponse(
 				result.analysisId(),
 				parseDtoMapper.toResponseDto(result.parseResult()),
