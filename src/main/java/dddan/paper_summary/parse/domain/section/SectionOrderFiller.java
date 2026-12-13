@@ -176,7 +176,7 @@ public final class SectionOrderFiller {
 			.imagePath(t.getImagePath())
 			.caption(t.getCaption())
 			.region(t.getRegion())
-            .subTables(t.getSubTables())
+			.subTables(t.getSubTables())
 			.build();
 	}
 

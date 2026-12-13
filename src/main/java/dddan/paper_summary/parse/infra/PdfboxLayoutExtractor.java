@@ -227,7 +227,7 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 
 		private float minX, minY, maxX, maxY;
 		private boolean hasPath;
-		private final List<Box> rectangles = new ArrayList<>();
+		private final List<Box> rectangles = new ArrayList<>();   // 현재 경로의 사각형들
 		private final Point2D.Float current = new Point2D.Float();
 
 		GraphicsCollector(PDPage page, int pageNumber) {
@@ -260,6 +260,17 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 			return new Box(left - cropLeft, cropTop - highY, right - cropLeft, cropTop - lowY);
 		}
 
+		/** 네 변이 모두 가로 또는 세로인 사각형인지 */
+		private static boolean isAxisAligned(Point2D[] corners) {
+			for (int i = 0; i < 4; i++) {
+				Point2D a = corners[i];
+				Point2D b = corners[(i + 1) % 4];
+				if (Math.abs(a.getX() - b.getX()) > 0.05 && Math.abs(a.getY() - b.getY()) > 0.05) return false;
+			}
+			return true;
+		}
+
+		/** 그린 경로 하나를 그래픽으로 기록. 선으로 그린(stroke) 경로만 사각형 테두리를 남긴다. */
 		private void recordPath(boolean stroked) {
 			if (!hasPath) return;
 			Box box = toBox(minX, minY, maxX, maxY);
@@ -278,22 +289,18 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 			addPoint(p1.getX(), p1.getY());
 			addPoint(p2.getX(), p2.getY());
 			addPoint(p3.getX(), p3.getY());
-            // Only actual axis-aligned rectangle operators, never infer edges from a bounding box.
-            Point2D[] pts = {p0, p1, p2, p3};
-            boolean axisAligned = true;
-            for (int i = 0; i < 4; i++) {
-                Point2D a = pts[i], b = pts[(i + 1) % 4];
-                if (Math.abs(a.getX() - b.getX()) > 0.05 && Math.abs(a.getY() - b.getY()) > 0.05)
-                    axisAligned = false;
-            }
-            if (axisAligned) {
-                float l = Float.MAX_VALUE, r = -Float.MAX_VALUE, lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
-                for (Point2D point : pts) {
-                    l = Math.min(l, (float) point.getX()); r = Math.max(r, (float) point.getX());
-                    lo = Math.min(lo, (float) point.getY()); hi = Math.max(hi, (float) point.getY());
-                }
-                if (r > l && hi > lo) rectangles.add(toBox(l, lo, r, hi));
-            }
+			// 실제 사각형 연산(re)만 기록한다. 경계 상자에서 테두리를 추측하지 않는다.
+			Point2D[] corners = {p0, p1, p2, p3};
+			if (isAxisAligned(corners)) {
+				float left = Float.MAX_VALUE, right = -Float.MAX_VALUE, low = Float.MAX_VALUE, high = -Float.MAX_VALUE;
+				for (Point2D point : corners) {
+					left = Math.min(left, (float) point.getX());
+					right = Math.max(right, (float) point.getX());
+					low = Math.min(low, (float) point.getY());
+					high = Math.max(high, (float) point.getY());
+				}
+				if (right > left && high > low) rectangles.add(toBox(left, low, right, high));
+			}
 		}
 
 		@Override

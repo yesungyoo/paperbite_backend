@@ -31,17 +31,29 @@ class AssetStorageContractTest {
 		AssetStorage gcs = new GcsAssetStorageAdapter(mock(ObjectStorageService.class));
 
 		for (AssetType type : AssetType.values()) {
-			// 하위표는 "부모 번호 * 100 + 라벨 순번" (301 = 3번 표의 (a))
-			int index = switch (type) {
-				case SUBTABLE_CSV, SUBTABLE_PNG, SUBTABLE_DESCRIPTION -> 301;
-				default -> 3;
-			};
+			if (type.isSubTable()) {
+				String expected = type.subTablePath("key-1", 3, "a");
 
-			String expected = type.objectPath("key-1", index);
+				assertEquals(expected, local.storeSubTable(BYTES, type, "key-1", 3, "a"));
+				assertEquals(expected, gcs.storeSubTable(BYTES, type, "key-1", 3, "a"));
+			} else {
+				String expected = type.objectPath("key-1", 3);
 
-			assertEquals(expected, local.store(BYTES, type, "key-1", index));
-			assertEquals(expected, gcs.store(BYTES, type, "key-1", index));
+				assertEquals(expected, local.store(BYTES, type, "key-1", 3));
+				assertEquals(expected, gcs.store(BYTES, type, "key-1", 3));
+			}
 		}
+	}
+
+	@Test
+	@DisplayName("local 어댑터는 하위표 objectName 위치에 파일을 쓴다")
+	void localWritesSubTableAtObjectName() throws Exception {
+		AssetStorage local = new LocalAssetStorageAdapter(tempDir.toString());
+
+		String objectName = local.storeSubTable(BYTES, AssetType.SUBTABLE_CSV, "key-1", 2, "b");
+
+		assertEquals("papers/key-1/tables/table-002/subtable-b/table.csv", objectName);
+		assertArrayEquals(BYTES, Files.readAllBytes(tempDir.resolve(objectName)));
 	}
 
 	@Test

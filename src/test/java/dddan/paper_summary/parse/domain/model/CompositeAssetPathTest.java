@@ -13,11 +13,9 @@ class CompositeAssetPathTest {
 	@Test
 	@DisplayName("하위표 CSV·이미지·설명은 부모 표 번호와 라벨 폴더 아래에 저장된다")
 	void childPathsKeepParentAndLabel() {
-		int index = AssetType.subTableIndex(2, "a");
-
-		assertEquals("papers/key/tables/table-002/subtable-a/table.csv", AssetType.SUBTABLE_CSV.objectPath("key", index));
-		assertEquals("papers/key/tables/table-002/subtable-a/table.png", AssetType.SUBTABLE_PNG.objectPath("key", index));
-		assertEquals("papers/key/tables/table-002/subtable-a/description.txt", AssetType.SUBTABLE_DESCRIPTION.objectPath("key", index));
+		assertEquals("papers/key/tables/table-002/subtable-a/table.csv", AssetType.SUBTABLE_CSV.subTablePath("key", 2, "a"));
+		assertEquals("papers/key/tables/table-002/subtable-a/table.png", AssetType.SUBTABLE_PNG.subTablePath("key", 2, "a"));
+		assertEquals("papers/key/tables/table-002/subtable-a/description.txt", AssetType.SUBTABLE_DESCRIPTION.subTablePath("key", 2, "a"));
 	}
 
 	@Test
@@ -27,9 +25,17 @@ class CompositeAssetPathTest {
 	}
 
 	@Test
-	@DisplayName("라벨이 다르면 번호가 다르고, 경로 조작이 가능한 라벨은 거부한다")
-	void rejectsInvalidLabel() {
-		assertNotEquals(AssetType.subTableIndex(2, "a"), AssetType.subTableIndex(2, "b"));
-		assertThrows(IllegalArgumentException.class, () -> AssetType.subTableIndex(2, "../a"));
+	@DisplayName("경로 조작이 가능한 라벨과 0 이하의 표 번호는 거부한다")
+	void rejectsInvalidSubTable() {
+		assertThrows(IllegalArgumentException.class, () -> AssetType.SUBTABLE_CSV.subTablePath("key", 2, "../a"));
+		assertThrows(IllegalArgumentException.class, () -> AssetType.SUBTABLE_CSV.subTablePath("key", 2, "ab"));
+		assertThrows(IllegalArgumentException.class, () -> AssetType.SUBTABLE_CSV.subTablePath("key", 0, "a"));
+	}
+
+	@Test
+	@DisplayName("일반 자산과 하위표 자산은 서로의 경로 메서드를 쓸 수 없다")
+	void rejectsWrongPathMethod() {
+		assertThrows(IllegalStateException.class, () -> AssetType.SUBTABLE_CSV.objectPath("key", 2));
+		assertThrows(IllegalStateException.class, () -> AssetType.TABLE_CSV.subTablePath("key", 2, "a"));
 	}
 }

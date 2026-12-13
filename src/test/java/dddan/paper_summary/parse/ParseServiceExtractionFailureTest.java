@@ -34,6 +34,12 @@ class ParseServiceExtractionFailureTest {
 		}
 
 		@Override
+		public String storeSubTable(byte[] bytes, AssetType type, String paperKey, int tableIndex, String label) {
+			storeCalls++;
+			return type.subTablePath(paperKey, tableIndex, label);
+		}
+
+		@Override
 		public void deleteAll(String paperKey) {
 			deletedKeys.add(paperKey);
 		}

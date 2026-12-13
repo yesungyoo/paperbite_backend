@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -198,19 +199,15 @@ public class ParseService implements ParseUseCase {
 		AtomicInteger seq = new AtomicInteger(1);
 
 		return tables.stream().map(t -> {
-            int index = seq.getAndIncrement();
-            String storedPath = storeOptional(t.getTablePath(), AssetType.TABLE_CSV, paperIdForStorage, index);
-            String storedImage = storeOptional(t.getImagePath(), AssetType.TABLE_PNG, paperIdForStorage, index);
+			// CSV와 이미지는 같은 번호로 저장 (table-001.csv / table-001.png), 둘 중 없는 것은 null
+			int index = seq.getAndIncrement();
+			String storedPath = storeIfPresent(t.getTablePath(), path -> assetStorage.store(readBytes(path), AssetType.TABLE_CSV, paperIdForStorage, index));
+			String storedImage = storeIfPresent(t.getImagePath(), path -> assetStorage.store(readBytes(path), AssetType.TABLE_PNG, paperIdForStorage, index));
+			List<SubTableAsset> storedSubTables = t.getSubTables().stream()
+				.map(child -> uploadSubTable(paperIdForStorage, index, child))
+				.toList();
 
-            List<SubTableAsset> storedChildren = t.getSubTables().stream().map(child -> {
-                int childIndex = AssetType.subTableIndex(index, child.label());
-                return new SubTableAsset(child.label(), child.description(), child.dataRegion(), child.descriptionRegion(),
-                    storeOptional(child.tablePath(), AssetType.SUBTABLE_CSV, paperIdForStorage, childIndex),
-                    storeOptional(child.imagePath(), AssetType.SUBTABLE_PNG, paperIdForStorage, childIndex),
-                    storeOptional(child.descriptionPath(), AssetType.SUBTABLE_DESCRIPTION, paperIdForStorage, childIndex));
-            }).toList();
-
-            return TableAsset.builder()
+			return TableAsset.builder()
 				.paperId(ref.getPaperId())
 				.pageNumber(t.getPageNumber())
 				.sectionOrder(t.getSectionOrder())
@@ -218,16 +215,26 @@ public class ParseService implements ParseUseCase {
 				.imagePath(storedImage)
 				.caption(t.getCaption())
 				.region(t.getRegion())
-                .subTables(storedChildren)
+				.subTables(storedSubTables)
 				.build();
 		}).toList();
 	}
 
-    private String storeOptional(String path, AssetType type, String key, int index) {
-        return path == null || path.isBlank() ? null : assetStorage.store(readBytes(path), type, key, index);
-    }
+	/** 하위표 자산은 부모 표 번호 폴더 아래 라벨 폴더에 저장 (table-001/subtable-a/...) */
+	private SubTableAsset uploadSubTable(String paperIdForStorage, int tableIndex, SubTableAsset child) {
+		String label = child.label();
+		return new SubTableAsset(label, child.description(), child.dataRegion(), child.descriptionRegion(),
+			storeIfPresent(child.tablePath(), path -> assetStorage.storeSubTable(readBytes(path), AssetType.SUBTABLE_CSV, paperIdForStorage, tableIndex, label)),
+			storeIfPresent(child.imagePath(), path -> assetStorage.storeSubTable(readBytes(path), AssetType.SUBTABLE_PNG, paperIdForStorage, tableIndex, label)),
+			storeIfPresent(child.descriptionPath(), path -> assetStorage.storeSubTable(readBytes(path), AssetType.SUBTABLE_DESCRIPTION, paperIdForStorage, tableIndex, label)));
+	}
 
-    private List<FigureAsset> uploadFigures(PaperRef ref, String paperIdForStorage, List<FigureAsset> figures) {
+	/** 로컬 경로가 있을 때만 저장하고 objectName을 돌려준다. 없으면 null */
+	private static String storeIfPresent(String localPath, UnaryOperator<String> store) {
+		return localPath == null || localPath.isBlank() ? null : store.apply(localPath);
+	}
+
+	private List<FigureAsset> uploadFigures(PaperRef ref, String paperIdForStorage, List<FigureAsset> figures) {
 		if (figures == null || figures.isEmpty()) return List.of();
 
 		AtomicInteger seq = new AtomicInteger(1);
