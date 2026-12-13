@@ -1,6 +1,7 @@
 package dddan.paper_summary.parse.infra;
 
 import dddan.paper_summary.parse.domain.PdfHandle;
+import dddan.paper_summary.parse.domain.layout.DocumentLayout;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.domain.model.SectionAsset;
 import dddan.paper_summary.parse.domain.model.TextAsset;
@@ -61,17 +62,19 @@ class PdfTextExtractionTest {
 		));
 		PaperRef ref = PaperRef.builder().localPath(pdf.toString()).build();
 
-		// 1) 텍스트 추출
+		// 1) 텍스트·레이아웃 추출
 		TextAsset text;
+		DocumentLayout layout;
 		try (PdfHandle handle = new PdfboxPdfOpener().open(ref)) {
 			text = new PdfboxTextExtractor().extract(handle);
+			layout = new PdfboxLayoutExtractor().extract(handle);
 		}
 		assertEquals(2, text.getPageCount());
 		assertTrue(text.getPageTexts().get(0).contains("1 Introduction"));
 		assertTrue(text.getPageTexts().get(1).contains("2 Method"));
 
 		// 2) 섹션 분리
-		List<SectionAsset> sections = new RuleBasedSectionTextExtractor().extract(ref, text);
+		List<SectionAsset> sections = new RuleBasedSectionTextExtractor().extract(ref, text, layout);
 		assertEquals(2, sections.size());
 		assertEquals("1 Introduction", sections.get(0).getTitle());
 		assertEquals("2 Method", sections.get(1).getTitle());

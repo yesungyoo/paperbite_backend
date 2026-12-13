@@ -66,7 +66,7 @@ class TableAssetFallbackStorageTest {
 			pdf -> TextAsset.builder().fullText("").pageTexts(List.of()).pageCount(1).build(),
 			(pdf, layout) -> List.of(imageOnly, csvOnly),   // 표
 			(pdf, layout) -> List.of(),                     // 그림
-			(ref, text) -> List.of(),                       // 섹션
+			(ref, text, layout) -> List.of(),                       // 섹션
 			pdf -> Set.of(),                                // 수식 페이지
 			(pdf, pages) -> List.of(),                      // 페이지 이미지
 			pdf -> DocumentLayout.empty());
@@ -108,7 +108,7 @@ class TableAssetFallbackStorageTest {
 			pdf -> TextAsset.builder().fullText("").pageTexts(List.of()).pageCount(1).build(),
 			(pdf, layout) -> List.of(table),   // 표
 			(pdf, layout) -> List.of(),        // 그림
-			(ref, text) -> List.of(),          // 섹션
+			(ref, text, layout) -> List.of(),          // 섹션
 			pdf -> Set.of(),                   // 수식 페이지
 			(pdf, pages) -> List.of(),         // 페이지 이미지
 			pdf -> DocumentLayout.empty());
