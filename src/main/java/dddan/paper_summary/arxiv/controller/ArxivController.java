@@ -9,7 +9,8 @@ import dddan.paper_summary.common.error.ApiException;
 import dddan.paper_summary.parse.controller.ParseDtoMapper;
 import dddan.paper_summary.parse.controller.ParseFailureMapper;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -25,30 +26,24 @@ public class ArxivController {
 
 	/**
 	 * 제목 기반 논문 검색
+	 * - 빈 검색어: 400, 결과 없음: 404, arXiv 연결 실패: 502
 	 */
 	@GetMapping("/search")
-	public ResponseEntity<?> searchByTitle(@RequestParam String query) {
+	public ResponseEntity<List<ArxivPaperDto>> searchByTitle(@RequestParam String query) {
 		if (query == null || query.isBlank()) {
-			return ResponseEntity
-				.badRequest()
-				.body(Map.of("error", "query 파라미터가 비어 있습니다."));
+			throw new ApiException(HttpStatus.BAD_REQUEST, "MISSING_PARAMETER", "query 파라미터가 비어 있습니다.");
 		}
 
-		String xml = arxivService.searchPapersByTitle(query);
-		List<ArxivPaperDto> papers = arxivService.parseArxivResponse(xml);
-
+		List<ArxivPaperDto> papers = arxivService.search(query);
 		if (papers.isEmpty()) {
-			return ResponseEntity
-				.status(HttpStatus.NOT_FOUND)
-				.body(Map.of("error", "검색 결과가 없습니다."));
+			throw new ApiException(HttpStatus.NOT_FOUND, "ARXIV_NOT_FOUND", "검색 결과가 없습니다.");
 		}
-
 		return ResponseEntity.ok(papers);
 	}
 
 	/**
 	 * 논문 URL → 메타데이터 조회 → PDF 다운로드 → 분석(파싱 + AI)
-	 * - 파싱 실패: 422 PARSE_FAILED
+	 * - 파싱 실패: 422 PARSE_FAILED / 저장소 실패: 500 STORAGE_FAILED
 	 * - AI 실패: 200 + analysis.aiError
 	 */
 	@PostMapping("/upload")

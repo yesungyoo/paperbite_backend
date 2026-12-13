@@ -1,53 +1,116 @@
 package dddan.paper_summary.arxiv.service;
 
+import dddan.paper_summary.arxiv.config.ArxivProperties;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 
 /**
  * arXiv 논문의 PDF를 내려받는 서비스
  * - abs 링크를 pdf 링크로 변환, .pdf 확장자·https 보정
+ * - arxiv.org 호스트만 허용 (리다이렉트 포함)
+ * - 설정된 최대 크기를 넘으면 중단하고, 내용이 PDF(%PDF-)가 아니면 실패로 처리
  * - 저장 위치는 호출하는 쪽이 정한다 (임시 파일 등, 삭제도 호출하는 쪽 책임)
  */
 @Service
+@RequiredArgsConstructor
 public class PdfDownloadService {
+
+	private static final int MAX_REDIRECTS = 3;
+	private static final byte[] PDF_MAGIC = "%PDF-".getBytes(StandardCharsets.US_ASCII);
+
+	private final ArxivProperties properties;
+
+	/** 최대 크기 초과 */
+	public static class PdfTooLargeException extends IOException {
+		public PdfTooLargeException(String message) { super(message); }
+	}
 
 	/**
 	 * arXiv의 abs 또는 pdf 링크에서 PDF를 내려받아 target에 저장
-	 * @param url    arXiv의 abs 링크 또는 pdf 링크
-	 * @param target 저장할 파일 경로
-	 * @throws IOException 다운로드 실패 시
+	 * @throws PdfTooLargeException 최대 크기 초과
+	 * @throws IOException 그 외 다운로드 실패 (HTTP 오류, PDF 아님, 허용되지 않은 호스트 등)
 	 */
 	public void download(String url, Path target) throws IOException {
-		String normalized = normalizeArxivPdfUrl(url);
+		String current = normalizeArxivPdfUrl(url);
 
-		HttpURLConnection conn = (HttpURLConnection) URI.create(normalized).toURL().openConnection();
-		conn.setInstanceFollowRedirects(true);
-		conn.setRequestMethod("GET");
-		conn.setConnectTimeout(15_000);
-		conn.setReadTimeout(60_000);
+		for (int i = 0; i <= MAX_REDIRECTS; i++) {
+			URI uri = URI.create(current);
+			requireArxivHost(uri);
 
-		// arXiv는 User Agent 요구: 프로젝트 식별 가능한 User Agent로 설정 권장
-		conn.setRequestProperty("User-Agent", "PaperSummaryBot/1.0 (+contact: youremail@example.com)");
-		conn.setRequestProperty("Accept", "application/pdf,*/*;q=0.8");
+			HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
+			conn.setInstanceFollowRedirects(false);   // 리다이렉트는 호스트를 확인하며 직접 따라감
+			conn.setRequestMethod("GET");
+			conn.setConnectTimeout((int) properties.connectTimeout().toMillis());
+			conn.setReadTimeout((int) properties.downloadReadTimeout().toMillis());
+			conn.setRequestProperty("User-Agent", properties.userAgent());
+			conn.setRequestProperty("Accept", "application/pdf,*/*;q=0.8");
 
-		try {
-			int code = conn.getResponseCode();
-			if (code / 100 != 2) {
-				throw new IOException("Failed to download PDF. HTTP " + code + " from " + normalized);
+			try {
+				int code = conn.getResponseCode();
+
+				if (code >= 300 && code < 400) {
+					String location = conn.getHeaderField("Location");
+					if (location == null) throw new IOException("Redirect without Location from " + current);
+					current = uri.resolve(location).toString();
+					continue;
+				}
+				if (code / 100 != 2) {
+					throw new IOException("Failed to download PDF. HTTP " + code + " from " + current);
+				}
+
+				long maxBytes = properties.maxPdfSize().toBytes();
+				if (conn.getContentLengthLong() > maxBytes) {
+					throw new PdfTooLargeException("PDF size " + conn.getContentLengthLong() + " exceeds " + maxBytes);
+				}
+
+				try (InputStream in = conn.getInputStream()) {
+					copyPdf(in, target, maxBytes);
+				}
+				return;
+
+			} finally {
+				conn.disconnect();
 			}
+		}
+		throw new IOException("Too many redirects: " + url);
+	}
 
-			try (InputStream in = conn.getInputStream()) {
-				Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+	/** 첫 바이트로 PDF인지 확인하고, 최대 크기를 넘으면 중단하며 복사 */
+	private void copyPdf(InputStream in, Path target, long maxBytes) throws IOException {
+		byte[] head = in.readNBytes(PDF_MAGIC.length);
+		if (!Arrays.equals(head, PDF_MAGIC)) {
+			throw new IOException("Downloaded content is not a PDF");
+		}
+
+		try (OutputStream out = Files.newOutputStream(target)) {
+			out.write(head);
+			long total = head.length;
+			byte[] buf = new byte[8192];
+			int n;
+			while ((n = in.read(buf)) != -1) {
+				total += n;
+				if (total > maxBytes) {
+					throw new PdfTooLargeException("PDF exceeds " + maxBytes + " bytes");
+				}
+				out.write(buf, 0, n);
 			}
-		} finally {
-			conn.disconnect();
+		}
+	}
+
+	private void requireArxivHost(URI uri) throws IOException {
+		String host = uri.getHost();
+		if (host == null || !(host.equalsIgnoreCase("arxiv.org") || host.toLowerCase().endsWith(".arxiv.org"))) {
+			throw new IOException("Host not allowed: " + host);
 		}
 	}
 
@@ -55,15 +118,12 @@ public class PdfDownloadService {
 	 * 입력된 링크를 pdf 다운로드 가능한 링크로 정규화
 	 */
 	private String normalizeArxivPdfUrl(String url) {
-		// abs 링크면 → pdf
 		if (url.contains("arxiv.org/abs/")) {
 			url = url.replace("/abs/", "/pdf/");
 		}
-		// pdf 링크에 .pdf가 없으면 붙여줌
 		if (url.contains("arxiv.org/pdf/") && !url.endsWith(".pdf")) {
 			url = url + ".pdf";
 		}
-		// http → https
 		if (url.startsWith("http://")) {
 			url = url.replace("http://", "https://");
 		}

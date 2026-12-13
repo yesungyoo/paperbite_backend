@@ -19,3 +19,11 @@ paperbite:
     analyze-path: /analyze
     connect-timeout: 5s
     read-timeout: 10m   # 그림·수식마다 LLM을 순차 호출해서 오래 걸림
+
+  arxiv:
+    api-url: https://export.arxiv.org/api/query
+    connect-timeout: 5s
+    read-timeout: 20s              # 메타데이터·검색 API
+    download-read-timeout: 60s     # PDF 다운로드
+    max-pdf-size: 50MB             # 업로드 API의 multipart 제한과 같은 값
+    user-agent: ${PAPERBITE_ARXIV_USER_AGENT:PaperBite/1.0}
