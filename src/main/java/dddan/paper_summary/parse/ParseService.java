@@ -127,7 +127,7 @@ public class ParseService implements ParseUseCase {
 			return ParseResult.error(ref.getPaperId(), "EXTRACTION_FAILED: " + e.getClass().getSimpleName());
 		}
 
-		// 2) 섹션 시작 페이지 (섹션을 나눌 때 같은 규칙으로 함께 기록됨)
+		// 2) 섹션 시작 페이지 로그 (섹션을 나눌 때 같은 규칙으로 함께 기록됨)
 		//    여기부터는 우리 코드만 실행되므로 예외는 잡지 않고 서버 오류(500)로 둔다
 		Map<Integer, Integer> startPageMap = (sections == null) ? Map.of()
 			: sections.stream()
@@ -144,10 +144,11 @@ public class ParseService implements ParseUseCase {
 			log.warn("[MAP] key={} sectionStartPages: (empty)", key);
 		}
 
-		// 3) tables/figures에 sectionOrder 채우기
-		SectionOrderFiller.Result mapped = SectionOrderFiller.fill(startPageMap, tables, figures);
+		// 3) tables/figures에 sectionOrder 채우기 (섹션 시작 페이지의 자산은 본문 언급·캡션 위치로 결정)
+		SectionOrderFiller.Result mapped = SectionOrderFiller.fill(sections, tables, figures);
 		List<TableAsset> mappedTables = mapped.getTables();
 		List<FigureAsset> mappedFigures = mapped.getFigures();
+		log.info("[MAP] key={} assetSections: {}", key, assetSections(mappedTables, mappedFigures));
 
 		// 4) 업로드 (실패하면 이 키로 저장된 자산을 전부 지우고 STORAGE 실패)
 		String paperIdForStorage = key;
@@ -176,6 +177,15 @@ public class ParseService implements ParseUseCase {
 			uploadedFigures,
 			uploadedFormulaPages
 		);
+	}
+
+	/** 캡션이 있는 자산의 소속 섹션 ("Table 1->sec4, Figure 2->sec3") */
+	private static String assetSections(List<TableAsset> tables, List<FigureAsset> figures) {
+		String joined = Stream.concat(
+				tables.stream().filter(t -> t.getCaption() != null).map(t -> t.getCaption() + "->sec" + t.getSectionOrder()),
+				figures.stream().filter(f -> f.getCaption() != null).map(f -> f.getCaption() + "->sec" + f.getSectionOrder()))
+			.collect(Collectors.joining(", "));
+		return joined.isEmpty() ? "(none)" : joined;
 	}
 
 	// =========================
