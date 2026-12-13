@@ -3,7 +3,6 @@ package dddan.paper_summary.parse.infra;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.domain.model.SectionAsset;
 import dddan.paper_summary.parse.domain.model.TextAsset;
-import dddan.paper_summary.parse.domain.section.SectionStartPageDetector;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -15,7 +14,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -74,9 +72,8 @@ class PdfTextExtractionTest {
 		assertEquals("1 Introduction", sections.get(0).getTitle());
 		assertEquals("2 Method", sections.get(1).getTitle());
 
-		// 3) 섹션 시작 페이지 (Splitter와 Detector 규칙이 일치해야 함)
-		Map<Integer, Integer> startPages = SectionStartPageDetector.detect(text.getPageTexts(), sections);
-		assertEquals(1, startPages.get(1));
-		assertEquals(2, startPages.get(2));
+		// 3) 섹션 시작 페이지 (섹션을 나눌 때 함께 기록됨)
+		assertEquals(1, sections.get(0).getStartPage());
+		assertEquals(2, sections.get(1).getStartPage());
 	}
 }

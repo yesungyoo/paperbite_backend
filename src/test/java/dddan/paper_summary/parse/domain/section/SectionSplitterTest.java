@@ -61,4 +61,32 @@ class SectionSplitterTest {
 		assertEquals(1, sections.size());
 		assertEquals("FULL_TEXT", sections.get(0).getTitle());
 	}
+
+	@Test
+	@DisplayName("페이지별로 나누면 헤더가 있는 페이지를 시작 페이지로 기록한다")
+	void recordsStartPageOfEachSection() {
+		List<SectionAsset> sections = SectionSplitter.split(null, List.of(
+			"Title\nAbstract\nsome abstract",
+			"1 Introduction\nintro body\n2014 was a year of tests",
+			"more intro",
+			"2 Method\nmethod body"
+		));
+
+		assertEquals(2, sections.size());
+		assertEquals(2, sections.get(0).getStartPage());
+		assertEquals(4, sections.get(1).getStartPage());
+		assertTrue(sections.get(0).getContent().contains("2014 was a year of tests"));
+		assertTrue(sections.get(0).getContent().contains("more intro"));
+	}
+
+	@Test
+	@DisplayName("텍스트가 비어도 1번 FULL_TEXT 섹션을 만든다")
+	void createsFullTextSectionForEmptyText() {
+		List<SectionAsset> sections = SectionSplitter.split(null, List.of("", ""));
+
+		assertEquals(1, sections.size());
+		assertEquals(1, sections.get(0).getSectionOrder());
+		assertEquals("FULL_TEXT", sections.get(0).getTitle());
+		assertEquals(1, sections.get(0).getStartPage());
+	}
 }

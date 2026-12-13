@@ -5,7 +5,6 @@ import dddan.paper_summary.parse.domain.error.DomainException;
 import dddan.paper_summary.parse.domain.model.*;
 
 import dddan.paper_summary.parse.domain.section.SectionOrderFiller;
-import dddan.paper_summary.parse.domain.section.SectionStartPageDetector;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -99,12 +98,11 @@ public class ParseService implements ParseUseCase {
 				formulaPageNumbers
 			);
 
-			// 2) 섹션 시작 페이지 탐지
-			Map<Integer, Integer> startPageMap = Map.of();
-			if (text != null && text.getPageTexts() != null && !text.getPageTexts().isEmpty()
-				&& sections != null && !sections.isEmpty()) {
-				startPageMap = SectionStartPageDetector.detect(text.getPageTexts(), sections);
-			}
+			// 2) 섹션 시작 페이지 (섹션을 나눌 때 같은 규칙으로 함께 기록됨)
+			Map<Integer, Integer> startPageMap = (sections == null) ? Map.of()
+				: sections.stream()
+				.filter(s -> s.getStartPage() > 0)
+				.collect(Collectors.toMap(SectionAsset::getSectionOrder, SectionAsset::getStartPage, (a, b) -> a));
 
 			if (!startPageMap.isEmpty()) {
 				String mapStr = startPageMap.entrySet().stream()
