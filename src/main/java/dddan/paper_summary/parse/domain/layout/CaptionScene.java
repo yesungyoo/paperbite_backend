@@ -1,5 +1,6 @@
 package dddan.paper_summary.parse.domain.layout;
 
+import lombok.extern.slf4j.Slf4j;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -11,6 +12,7 @@ import java.util.List;
  * - ceiling: 탐색 경계 (다른 캡션을 넘지 않도록)
  * - 찾은 영역은 toPage()로 원래 페이지 좌표로 되돌린다.
  */
+@Slf4j
 final class CaptionScene {
 
 	/** 캡션 다음 줄로 이어 보는 줄 간격 */
@@ -50,6 +52,7 @@ final class CaptionScene {
 				ceiling = Math.max(ceiling, captionBlock(page, o, cap.top()).bottom());
 			}
 		}
+		log.debug("[SCENE] caption={} page={} direction=ABOVE cap={} ceiling={} graphics={} others={}", caption.name(), page.pageNumber(), cap, ceiling, page.graphics().size(), others);
 		return new CaptionScene(page.width(), page.height(), lineBoxes(page), page.graphics(),
 			others, cap, ceiling, false);
 	}
@@ -72,8 +75,11 @@ final class CaptionScene {
 		List<Graphic> graphics = page.graphics().stream()
 			.map(g -> new Graphic(g.pageNumber(), g.kind(), flip(g.box(), h)))
 			.toList();
+		log.debug("[SCENE] caption={} page={} direction=BELOW first={} block={} flippedCap={} ceiling={} graphics={} others={}", caption.name(), page.pageNumber(), caption.box(), block, flip(block, h), ceiling, graphics.size(), others);
 		return new CaptionScene(page.width(), h, lines, graphics, others, flip(block, h), ceiling, true);
 	}
+
+	String direction() { return flipped ? "BELOW" : "ABOVE"; }
 
 	/** 찾은 영역을 원래 페이지 좌표로 */
 	Box toPage(Box b) {
@@ -101,6 +107,7 @@ final class CaptionScene {
 				Box b = t.box();
 				if (b.top() > block.bottom() && b.top() - block.bottom() <= CAPTION_LINE_GAP && b.bottom() <= limit
 					&& b.horizontalOverlap(first) > 0 && !graphicBetween(page, block, b)) {
+					log.debug("[SCENE-EXTEND] page={} first={} previous={} line={}", page.pageNumber(), first, block, b);
 					block = block.union(b);
 					extended = true;
 				}

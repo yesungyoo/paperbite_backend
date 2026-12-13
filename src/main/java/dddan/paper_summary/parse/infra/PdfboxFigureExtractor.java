@@ -11,6 +11,7 @@ import dddan.paper_summary.parse.domain.layout.FigureRegionFinder;
 import dddan.paper_summary.parse.domain.layout.PageLayout;
 import dddan.paper_summary.parse.domain.model.FigureAsset;
 import dddan.paper_summary.parse.domain.model.PaperRef;
+import lombok.extern.slf4j.Slf4j;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -39,6 +40,7 @@ import java.util.stream.Collectors;
  *   벡터로 그린 그림, 글 상자 그림, 이미지 여러 장으로 된 그림도 캡션 하나에 한 장으로 나온다.
  * - 그림 캡션을 하나도 찾지 못한 문서는 페이지에 들어 있는 이미지 객체를 그대로 저장한다. (본문 페이지만)
  */
+@Slf4j
 @Component
 public class PdfboxFigureExtractor implements FigureExtractor {
 
@@ -83,16 +85,42 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 
 		for (Caption caption : captions) {   // 문서 순서라 같은 페이지는 한 번만 렌더링
 			PageLayout page = pages.get(caption.pageNumber());
-			if (page == null) continue;
+			log.info(
+				"[FIGURE-START] caption={} page={} detail={}",
+				caption.name(),
+				caption.pageNumber(),
+				caption
+			);
+			if (page == null) {
+				log.warn("[FIGURE-FAIL] caption={} reason=PAGE_NOT_FOUND",
+					caption.name());
+				continue;
+			}
 			Optional<Box> region = FigureRegionFinder.find(page, caption);
-			if (region.isEmpty()) continue;
+			if (region.isEmpty()) {
+				log.warn("[FIGURE-FAIL] caption={} reason=REGION_NOT_FOUND",
+					caption.name());
+				continue;
+			}
+			log.info("[FIGURE-REGION] caption={} region={}",
+				caption.name(), region.get());
 
 			if (renderedPage != caption.pageNumber()) {
 				pageImage = renderer.renderImageWithDPI(caption.pageNumber() - 1, dpi, ImageType.RGB);
 				renderedPage = caption.pageNumber();
 			}
-			BufferedImage cropped = PdfboxCommon.crop(pageImage, region.get(), scale);
-			if (cropped == null) continue;
+			BufferedImage cropped =
+				PdfboxCommon.crop(pageImage, region.get(), scale);
+			if (cropped == null) {
+				log.warn("[FIGURE-FAIL] caption={} reason=CROP_FAILED",
+					caption.name());
+				continue;
+			}
+			log.info("[FIGURE-CROP] caption={} width={} height={} region={}",
+				caption.name(),
+				cropped.getWidth(),
+				cropped.getHeight(),
+				region.get());
 
 			Path filePath = outDir.resolve("p" + caption.pageNumber() + "_fig" + (seq++) + ".png");
 			ImageIO.write(cropped, "png", filePath.toFile());

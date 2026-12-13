@@ -128,4 +128,203 @@ class TableRegionFinderTest {
 
 		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
 	}
+
+	@Test
+	void fallbackRecoversAboveCaption() {
+		rule(100, 100, 500);
+		line(110, 112, 200);
+		rule(100, 130, 500);
+		Caption cap = caption(180, "1");
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(97, region.top(), 0.5);
+		assertEquals(133, region.bottom(), 0.5);
+	}
+
+	@Test
+	void fallbackRecoversBelowCaption() {
+		Caption cap = caption(60, "1");
+		rule(100, 110, 500);
+		line(110, 120, 200);
+		rule(100, 140, 500);
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.BELOW).orElseThrow();
+		assertEquals(107, region.top(), 0.5);
+		assertEquals(143, region.bottom(), 0.5);
+	}
+
+	@Test
+	void fallbackRejectsBodyBetween() {
+		rule(100, 100, 500);
+		line(110, 112, 200);
+		rule(100, 130, 500);
+		bodyLines(140, 3);
+		Caption cap = caption(180, "1");
+		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
+	}
+
+	@Test
+	void fallbackRejectsSingleRule() {
+		rule(100, 130, 500);
+		Caption cap = caption(180, "1");
+		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
+	}
+
+	@Test
+	void fallbackRejectsBeyondLimit() {
+		rule(100, 70, 500);
+		line(110, 80, 200);
+		rule(100, 90, 500);
+		Caption cap = caption(180, "1");
+		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
+	}
+
+	@Test
+	void strictOppositeSideWinsBeforeFallback() {
+		rule(100, 100, 500);
+		line(110, 112, 200);
+		rule(100, 130, 500);
+		Caption cap = caption(180, "1");
+		rule(100, 195, 500);
+		line(110, 205, 200);
+		rule(100, 220, 500);
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(192, region.top(), 0.5);
+	}
+
+	@Test
+	void expandsAlignedRowsTowardCaption() {
+		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
+		line(110, 132, 185); line(300, 132, 340);
+		line(110, 142, 180); line(302, 142, 340);
+		Caption cap = caption(170, "1");
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(151, region.bottom(), 0.5);
+	}
+
+	@Test
+	void expandsFlippedRowsTowardCaption() {
+		Caption cap = caption(60, "1");
+		line(110, 76, 185); line(300, 76, 340);
+		rule(100, 90, 500); line(110, 98, 190); line(300, 98, 340); rule(100, 112, 500);
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.BELOW).orElseThrow();
+		assertEquals(73, region.top(), 0.5);
+	}
+
+	@Test
+	void expansionStopsAtBody() {
+		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
+		bodyLines(132, 1); line(110, 142, 185); line(300, 142, 340);
+		Caption cap = caption(170, "1");
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(128, region.bottom(), 0.5);
+	}
+
+	@Test
+	void expansionBridgesGroupHeadingOnlyWithData() {
+		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
+		line(110, 132, 195); line(110, 142, 185); line(300, 142, 340);
+		Caption cap = caption(170, "1");
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(151, region.bottom(), 0.5);
+	}
+
+	@Test
+	void expansionRejectsUnconfirmedHeading() {
+		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
+		line(110, 132, 195);
+		Caption cap = caption(170, "1");
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(128, region.bottom(), 0.5);
+	}
+
+	@Test
+	void expandsFallbackRegion() {
+		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
+		line(110, 132, 185); line(300, 132, 340);
+		Caption cap = caption(180, "1");
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(141, region.bottom(), 0.5);
+	}
+
+	@Test
+	void expansionRejectsMisalignedCells() {
+		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
+		line(150, 132, 230); line(380, 132, 450);
+		Caption cap = caption(170, "1");
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(128, region.bottom(), 0.5);
+	}
+
+	private Caption narrowCaption(float x0, float y, float x1, String label) {
+		Box b = new Box(x0, y, x1, y + 6);
+		Caption c = new Caption(1, CaptionKind.TABLE, label, b);
+		captions.add(c); lines.add(new TextLine(1, "Table " + label, b));
+		return c;
+	}
+
+	@Test
+	void lateralFencePreventsTextBridgeBelow() {
+		Caption left = narrowCaption(110, 70, 315, "1");
+		Caption right = narrowCaption(342, 92, 500, "2");
+		for (float y : new float[]{83, 110, 160, 190, 260}) rule(108, y, 344);
+		for (float y : new float[]{142, 168, 211, 241}) rule(343, y, 504);
+		line(110, 120, 200); line(300, 120, 337);
+		line(342, 100, 500); line(350, 180, 490);
+		Box a = TableRegionFinder.find(page(), left, TableRegionFinder.Side.BELOW).orElseThrow();
+		Box b = TableRegionFinder.find(page(), right, TableRegionFinder.Side.BELOW).orElseThrow();
+		assertEquals(344, a.x1(), 0.5);
+		assertEquals(343, b.x0(), 0.5);
+	}
+
+	@Test
+	void lateralFencePreventsTextBridgeAbove() {
+		rule(100, 100, 300); rule(100, 150, 300);
+		rule(299, 110, 500); rule(299, 140, 500);
+		line(110, 120, 190); line(299, 125, 490);
+		Caption left = narrowCaption(110, 160, 275, "1");
+		narrowCaption(315, 160, 490, "2");
+		Box a = TableRegionFinder.find(page(), left, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(300, a.x1(), 0.5);
+	}
+
+	@Test
+	void noFenceWithoutRivalCaption() {
+		rule(100, 100, 300); rule(100, 150, 300);
+		rule(299, 110, 500); rule(299, 140, 500);
+		line(110, 120, 190); line(299, 125, 490);
+		Caption left = narrowCaption(110, 160, 275, "1");
+		Box a = TableRegionFinder.find(page(), left, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(493, a.x1(), 0.5);
+	}
+
+	@Test
+	void reverseSearchDoesNotStealNextTablesRule() {
+		Caption first = caption(150, "1");
+		rule(100, 170, 500);
+		line(110, 177, 190); line(300, 177, 340);
+		line(110, 187, 190); line(300, 187, 340);
+		Caption second = caption(198, "2");
+		assertTrue(TableRegionFinder.find(page(), first, TableRegionFinder.Side.ABOVE).isEmpty());
+		Box region = TableRegionFinder.find(page(), second, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(196, region.bottom(), 0.5);
+	}
+
+	@Test
+	void singleRuleFallbackRecoversAlignedRows() {
+		rule(100, 100, 500);
+		line(110, 107, 190); line(300, 107, 340);
+		line(110, 117, 190); line(300, 117, 340);
+		line(110, 127, 190); line(300, 127, 340);
+		Caption cap = caption(148, "1");
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(136, region.bottom(), 0.5);
+	}
+
+	@Test
+	void singleRuleFallbackRejectsUnalignedRows() {
+		rule(100, 100, 500);
+		line(110, 107, 190); line(300, 107, 340);
+		line(200, 117, 240); line(400, 117, 450);
+		Caption cap = caption(148, "1");
+		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
+	}
 }

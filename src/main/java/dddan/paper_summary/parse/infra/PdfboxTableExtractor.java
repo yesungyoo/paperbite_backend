@@ -19,6 +19,7 @@ import org.apache.pdfbox.rendering.PDFRenderer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import lombok.extern.slf4j.Slf4j;
 import technology.tabula.ObjectExtractor;
 import technology.tabula.Page;
 import technology.tabula.PageIterator;
@@ -45,6 +46,7 @@ import java.util.stream.Collectors;
  * - 영역 안에서는 글자 위치로 칸을 나누는 Basic 추출을 쓴다. (세로선 없는 표도 칸이 나뉨)
  * - 표 캡션을 하나도 찾지 못한 문서는 기존 방식(페이지 전체에서 표 영역 탐지)을 본문 페이지에만 적용한다.
  */
+@Slf4j
 @Component
 public class PdfboxTableExtractor implements TableExtractor {
 
@@ -93,10 +95,29 @@ public class PdfboxTableExtractor implements TableExtractor {
 
 		for (Caption caption : captions) {   // 문서 순서라 같은 페이지는 한 번만 렌더링
 			PageLayout pageLayout = pages.get(caption.pageNumber());
-			if (pageLayout == null) continue;
-			Optional<Box> found = TableRegionFinder.find(pageLayout, caption, side);
-			if (found.isEmpty()) continue;
+			log.info(
+				"[TABLE-START] caption={} page={} side={} detail={}",
+				caption.name(),
+				caption.pageNumber(),
+				side,
+				caption
+			);
+			if (pageLayout == null) {
+				log.warn("[TABLE-FAIL] caption={} reason=PAGE_NOT_FOUND",
+					caption.name());
+				continue;
+			}
+			Optional<Box> found = TableRegionFinder.find(
+				pageLayout, caption, side
+			);
+			if (found.isEmpty()) {
+				log.warn("[TABLE-FAIL] caption={} reason=REGION_NOT_FOUND",
+					caption.name());
+				continue;
+			}
 			Box region = found.get();
+			log.info("[TABLE-REGION] caption={} region={}",
+				caption.name(), region);
 
 			// 1) 영역 안에서만 CSV
 			Page area = oe.extract(caption.pageNumber())
@@ -105,7 +126,17 @@ public class PdfboxTableExtractor implements TableExtractor {
 				.max(Comparator.comparingDouble(Rectangle::getArea))
 				.orElse(null);
 			String csv = table == null ? null : TabulaMapper.toCSV(table);
-			if (!hasAnyMeaningfulCell(csv)) continue;
+			if (!hasAnyMeaningfulCell(csv)) {
+				log.warn(
+					"[TABLE-FAIL] caption={} reason=INVALID_CSV csvLength={} csv={}",
+					caption.name(),
+					csv == null ? 0 : csv.length(),
+					csv
+				);
+				continue;
+			}
+			log.info("[TABLE-CSV-SUCCESS] caption={} csvLength={}",
+				caption.name(), csv.length());
 
 			Path csvPath = baseDir.resolve("p" + caption.pageNumber() + "_t" + seq + ".csv");
 			Files.writeString(csvPath, csv, StandardCharsets.UTF_8);
@@ -116,11 +147,31 @@ public class PdfboxTableExtractor implements TableExtractor {
 				renderedPage = caption.pageNumber();
 			}
 			String imagePath = null;
-			BufferedImage cropped = PdfboxCommon.crop(pageImage, region, scale);
+			BufferedImage cropped =
+				PdfboxCommon.crop(pageImage, region, scale);
+
 			if (cropped != null) {
-				Path pngPath = baseDir.resolve("p" + caption.pageNumber() + "_t" + seq + ".png");
+
+				log.info(
+					"[TABLE-CROP] caption={} width={} height={} region={}",
+					caption.name(),
+					cropped.getWidth(),
+					cropped.getHeight(),
+					region
+				);
+
+				Path pngPath = baseDir.resolve(
+					"p" + caption.pageNumber() + "_t" + seq + ".png"
+				);
 				ImageIO.write(cropped, "png", pngPath.toFile());
 				imagePath = pngPath.toString();
+
+			} else {
+				log.warn(
+					"[TABLE-CROP-FAIL] caption={} region={}",
+					caption.name(),
+					region
+				);
 			}
 			seq++;
 

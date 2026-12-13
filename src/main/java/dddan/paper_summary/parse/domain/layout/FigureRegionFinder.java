@@ -1,5 +1,6 @@
 package dddan.paper_summary.parse.domain.layout;
 
+import lombok.extern.slf4j.Slf4j;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +13,7 @@ import java.util.Optional;
  * - 같은 높이에 나란히 놓인 패널은 거리가 멀어도 합친다. (캡션과 같은 단 안에서, 다른 캡션의 그림이 아닌 것만)
  * - 탐색은 같은 페이지의 다른 캡션을 넘지 않는다. (다른 그림·표를 넘지 않도록)
  */
+@Slf4j
 public final class FigureRegionFinder {
 
 	/** 캡션에서 이 거리 안에 있는 그래픽에서 시작 */
@@ -35,8 +37,10 @@ public final class FigureRegionFinder {
 	}
 
 	public static Optional<Box> find(PageLayout page, Caption caption) {
+		log.debug("[FIGURE-SEARCH] caption={} page={} direction=ABOVE", caption.name(), page.pageNumber());
 		Optional<Box> above = find(CaptionScene.above(page, caption));
 		if (above.isPresent()) return above;
+		log.debug("[FIGURE-SEARCH] caption={} page={} direction=BELOW", caption.name(), page.pageNumber());
 		return find(CaptionScene.below(page, caption));
 	}
 
@@ -50,17 +54,23 @@ public final class FigureRegionFinder {
 		List<Box> graphics = new ArrayList<>();
 		for (Graphic g : scene.graphics) {
 			Box b = g.box();
+			log.debug("[FIGURE-CANDIDATE] direction={} kind={} box={} decision={}", scene.direction(), g.kind(), scene.toPage(b), b.bottom() > cap.top() + 2 ? "WRONG_SIDE" : b.top() < ceiling ? "BEYOND_CEILING" : "PASS");
 			if (b.bottom() <= cap.top() + 2 && b.top() >= ceiling) graphics.add(b);
 		}
 
 		// 시작: 캡션과 가로로 겹치면서 바로 위에 붙은 그래픽
 		Box region = null;
 		for (Box b : graphics) {
+			log.debug("[FIGURE-SEED] direction={} box={} gap={} overlap={} decision={}", scene.direction(), scene.toPage(b), cap.top() - b.bottom(), b.horizontalOverlap(cap), b.horizontalOverlap(cap) <= 0 ? "NO_OVERLAP" : cap.top() - b.bottom() > SEED_GAP ? "GAP_EXCEEDED" : "PASS");
 			if (b.horizontalOverlap(cap) > 0 && cap.top() - b.bottom() <= SEED_GAP) {
 				region = (region == null) ? b : region.union(b);
 			}
 		}
-		if (region == null) return Optional.empty();
+		if (region == null) {
+			log.debug("[FIGURE-NO-SEED] direction={} candidates={}", scene.direction(), graphics.size());
+			return Optional.empty();
+		}
+		log.debug("[FIGURE-SEED-REGION] direction={} region={}", scene.direction(), scene.toPage(region));
 
 		// 가까운 그래픽·짧은 글자를 더 붙을 것이 없을 때까지 합침
 		List<Box> lines = new ArrayList<>();
@@ -76,6 +86,7 @@ public final class FigureRegionFinder {
 				boolean near = region.distanceTo(b) <= JOIN_GAP;
 				boolean sidePanel = region.overlapsVertically(b)
 					&& (b.horizontalOverlap(cap) > 0 || (inColumn(b, column) && !claimedByOtherCaption(scene, b)));
+				if (log.isDebugEnabled()) log.debug("[FIGURE-JOIN] direction={} region={} candidate={} distance={} near={} sidePanel={} claimedByOther={} accepted={}", scene.direction(), scene.toPage(region), scene.toPage(b), region.distanceTo(b), near, sidePanel, claimedByOtherCaption(scene, b), near || sidePanel);
 				if (near || sidePanel) {
 					region = region.union(b);
 					grown = true;
@@ -97,6 +108,7 @@ public final class FigureRegionFinder {
 			Math.max(ceiling, region.top() - PADDING),
 			Math.min(scene.width, region.x1() + PADDING),
 			Math.min(cap.top(), region.bottom() + PADDING));
+		log.debug("[FIGURE-RESULT] direction={} region={} width={} height={}", scene.direction(), scene.toPage(padded), padded.width(), padded.height());
 		return Optional.of(scene.toPage(padded));
 	}
 
