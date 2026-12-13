@@ -7,6 +7,7 @@ package dddan.paper_summary.parse.domain.model;
 public enum AssetType {
 
 	TABLE_CSV("tables", "table", "csv", "text/csv"),
+	TABLE_PNG("tables", "table", "png", "image/png"),
 	FIGURE_PNG("figures", "figure", "png", "image/png"),
 	PAGE_PNG("pages", "page", "png", "image/png");
 

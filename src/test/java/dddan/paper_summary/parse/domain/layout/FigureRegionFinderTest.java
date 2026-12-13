@@ -118,4 +118,15 @@ class FigureRegionFinderTest {
 
 		assertTrue(find(cap).isEmpty());
 	}
+
+	@Test
+	@DisplayName("캡션 위에 그래픽이 없으면 캡션 아래에서 찾는다 (캡션이 그림 위에 있는 형식)")
+	void findsBelowWhenCaptionIsAbove() {
+		Caption cap = caption(72, 100, 540, "4");
+		graphic(GraphicKind.SHAPE, 100, 115, 300, 200);      // 캡션 아래 9pt
+
+		Box region = find(cap).orElseThrow();
+		assertEquals(112, region.top(), 0.5);
+		assertEquals(203, region.bottom(), 0.5);
+	}
 }

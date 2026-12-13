@@ -73,7 +73,7 @@ class PdfHandleSharingTest {
 
 		try (PdfHandle pdf = new PdfboxPdfOpener().open(ref)) {
 			// 표 추출을 먼저 실행 (Tabula가 문서를 닫으면 아래가 모두 실패)
-			new PdfboxTableExtractor().extract(pdf);
+			new PdfboxTableExtractor().extract(pdf, new PdfboxLayoutExtractor().extract(pdf));
 
 			TextAsset text = new PdfboxTextExtractor().extract(pdf);
 			List<FigureAsset> figures = new PdfboxFigureExtractor().extract(pdf, new PdfboxLayoutExtractor().extract(pdf));

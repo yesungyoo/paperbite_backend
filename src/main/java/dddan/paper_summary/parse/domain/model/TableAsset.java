@@ -16,6 +16,8 @@ public class TableAsset {
     private final Long paperId;
     private int pageNumber;
     private final int sectionOrder;
-    private final String tablePath;
+    private final String tablePath;   // 표 CSV 경로 (AI 요청에 사용)
+    private final String imagePath;   // 표 이미지 경로 (캡션 기준으로 잘라낸 표만, 없으면 null)
+    private final String caption;     // 캡션 이름 ("Table 3"), 캡션 없이 추출한 표는 null
     private TableRegion region;  // 표가 있는 좌표 영역
 }

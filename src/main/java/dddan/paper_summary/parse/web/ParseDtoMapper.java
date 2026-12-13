@@ -56,6 +56,8 @@ public class ParseDtoMapper {
 					.index(i)
 					.sectionOrder(t.getSectionOrder())
 					.tablePath(t.getTablePath() != null ? t.getTablePath() : "")
+					.imagePath(t.getImagePath())
+					.caption(t.getCaption())
 					.build();
 			})
 			.toList();

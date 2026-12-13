@@ -52,7 +52,7 @@ public class ParseService implements ParseUseCase {
 	private final SectionTextExtractor sectionTextExtractor;
 	private final FormulaPageDetector formulaPageDetector; // 수식 페이지 탐지
 	private final PageImageExtractor pageImageExtractor;   // 페이지 이미지 렌더링
-	private final LayoutExtractor layoutExtractor;         // 줄 좌표·캡션·그래픽 객체 (그림 위치 찾기)
+	private final LayoutExtractor layoutExtractor;         // 줄 좌표·캡션·그래픽 객체 (표·그림 위치 찾기)
 
 	@Override
 	public ParseResult parse(PaperRef ref) {
@@ -94,7 +94,7 @@ public class ParseService implements ParseUseCase {
 		try (PdfHandle pdf = pdfOpener.open(ref)) {
 			text = textExtractor.extract(pdf);
 			sections = sectionTextExtractor.extract(ref, text);
-			// 레이아웃 (줄 좌표·캡션·그래픽 객체, 그림 위치를 찾는 데 사용)
+			// 레이아웃 (줄 좌표·캡션·그래픽 객체, 표·그림 위치를 찾는 데 사용)
 			DocumentLayout layout = layoutExtractor.extract(pdf);
 			log.info("[LAYOUT] key={} bodyEnd={} bodyCaptions: tables={}, figures={}",
 				key,
@@ -102,7 +102,7 @@ public class ParseService implements ParseUseCase {
 				layout.bodyCaptionCount(CaptionKind.TABLE),
 				layout.bodyCaptionCount(CaptionKind.FIGURE));
 
-			tables = tableExtractor.extract(pdf);
+			tables = tableExtractor.extract(pdf, layout);
 			figures = figureExtractor.extract(pdf, layout);
 
 			// 수식 페이지를 찾아 그 페이지만 렌더링
@@ -196,11 +196,19 @@ public class ParseService implements ParseUseCase {
 
 			String storedPath = assetStorage.store(bytes, AssetType.TABLE_CSV, paperIdForStorage, index);
 
+			// 표 이미지는 CSV와 같은 번호로 저장 (table-001.csv / table-001.png)
+			String storedImage = null;
+			if (t.getImagePath() != null && !t.getImagePath().isBlank()) {
+				storedImage = assetStorage.store(readBytes(t.getImagePath()), AssetType.TABLE_PNG, paperIdForStorage, index);
+			}
+
 			return TableAsset.builder()
 				.paperId(ref.getPaperId())
 				.pageNumber(t.getPageNumber())
 				.sectionOrder(t.getSectionOrder())
 				.tablePath(storedPath)
+				.imagePath(storedImage)
+				.caption(t.getCaption())
 				.region(t.getRegion())
 				.build();
 		}).toList();

@@ -32,4 +32,20 @@ public record Box(float x0, float top, float x1, float bottom) {
 	public float horizontalOverlap(Box other) {
 		return Math.max(0, Math.min(x1, other.x1) - Math.max(x0, other.x0));
 	}
+
+	/** 두 영역 사이 거리 (가로·세로 중 큰 쪽, 겹치면 0) */
+	public float distanceTo(Box other) {
+		float dx = Math.max(0, Math.max(x0 - other.x1, other.x0 - x1));
+		float dy = Math.max(0, Math.max(top - other.bottom, other.top - bottom));
+		return Math.max(dx, dy);
+	}
+
+	public boolean contains(Box inner) {
+		return inner.x0 >= x0 && inner.x1 <= x1 && inner.top >= top && inner.bottom <= bottom;
+	}
+
+	/** 세로 방향으로 겹치는지 */
+	public boolean overlapsVertically(Box other) {
+		return top < other.bottom && other.top < bottom;
+	}
 }
