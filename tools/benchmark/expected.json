@@ -1,0 +1,21 @@
+{
+  "_comment": "사람이 PDF를 보고 센 기존 값. 보고서에서 자동 측정과 비교",
+  "groups": [
+    {
+      "label": "기준 4편 (Attention, ResNet, BERT, GPT-3)",
+      "ids": ["1706.03762", "1512.03385", "1810.04805", "2005.14165"],
+      "tables": {"tp": 40, "gt": 40},
+      "figures": {"tp": 100, "gt": 100}
+    },
+    {
+      "label": "5편 (U-Net, Mask R-CNN, ViT, DDPM, YOLOv3)",
+      "ids": ["1505.04597", "1703.06870", "2010.11929", "2006.11239", "1804.02767"],
+      "tables": {"tp": 11, "gt": 18},
+      "figures": {"tp": 26, "gt": 30}
+    }
+  ],
+  "known_wrong_region": [
+    {"arxiv_id": "1703.06870", "kind": "figures", "caption": "Figure 3"},
+    {"arxiv_id": "2006.11239", "kind": "figures", "caption": "Figure 6"}
+  ]
+}
