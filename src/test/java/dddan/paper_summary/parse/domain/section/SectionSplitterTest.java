@@ -89,4 +89,58 @@ class SectionSplitterTest {
 		assertEquals("FULL_TEXT", sections.get(0).getTitle());
 		assertEquals(1, sections.get(0).getStartPage());
 	}
+
+	@Test
+	@DisplayName("본문 안에서 abstract로 시작하는 줄이 있어도 본문이 사라지지 않는다")
+	void keepsBodyLineStartingWithAbstract() {
+		String text = String.join("\n",
+			"1 Introduction",
+			"We map each program to an",
+			"abstract syntax tree and then",
+			"train the model on these trees.",
+			"This sentence should be kept.",
+			"2 Method",
+			"method body");
+
+		List<SectionAsset> sections = SectionSplitter.split(null, text);
+
+		assertEquals(2, sections.size());
+		String intro = sections.get(0).getContent();
+		assertTrue(intro.contains("abstract syntax tree and then"));
+		assertTrue(intro.contains("This sentence should be kept."));
+	}
+
+	@Test
+	@DisplayName("본문 안의 Contents 단독 줄로 본문이 사라지지 않는다")
+	void keepsBodyAfterContentsLine() {
+		String text = String.join("\n",
+			"1 Introduction",
+			"first line",
+			"Contents",
+			"kept line",
+			"2 Method",
+			"method body");
+
+		List<SectionAsset> sections = SectionSplitter.split(null, text);
+
+		assertEquals(2, sections.size());
+		assertTrue(sections.get(0).getContent().contains("kept line"));
+	}
+
+	@Test
+	@DisplayName("첫 번호 헤더 전의 Abstract 블록은 건너뛴다")
+	void skipsAbstractBeforeFirstHeader() {
+		String text = String.join("\n",
+			"Paper Title",
+			"Abstract\u2014We propose a model.",
+			"It improves results by 2 points.",
+			"1 Introduction",
+			"intro body");
+
+		List<SectionAsset> sections = SectionSplitter.split(null, text);
+
+		assertEquals(1, sections.size());
+		assertEquals("1 Introduction", sections.get(0).getTitle());
+		assertEquals("intro body", sections.get(0).getContent());
+	}
 }
