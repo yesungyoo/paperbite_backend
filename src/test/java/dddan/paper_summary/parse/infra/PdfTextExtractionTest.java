@@ -1,5 +1,6 @@
 package dddan.paper_summary.parse.infra;
 
+import dddan.paper_summary.parse.domain.PdfHandle;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.domain.model.SectionAsset;
 import dddan.paper_summary.parse.domain.model.TextAsset;
@@ -61,7 +62,10 @@ class PdfTextExtractionTest {
 		PaperRef ref = PaperRef.builder().localPath(pdf.toString()).build();
 
 		// 1) 텍스트 추출
-		TextAsset text = new PdfboxTextExtractor().extract(ref);
+		TextAsset text;
+		try (PdfHandle handle = new PdfboxPdfOpener().open(ref)) {
+			text = new PdfboxTextExtractor().extract(handle);
+		}
 		assertEquals(2, text.getPageCount());
 		assertTrue(text.getPageTexts().get(0).contains("1 Introduction"));
 		assertTrue(text.getPageTexts().get(1).contains("2 Method"));

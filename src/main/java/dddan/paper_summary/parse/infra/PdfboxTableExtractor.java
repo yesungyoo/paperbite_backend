@@ -1,5 +1,6 @@
 package dddan.paper_summary.parse.infra;
 
+import dddan.paper_summary.parse.domain.PdfHandle;
 import dddan.paper_summary.parse.domain.TableExtractor;
 import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.model.PaperRef;
@@ -19,7 +20,6 @@ import technology.tabula.detectors.NurminenDetectionAlgorithm;
 import technology.tabula.extractors.BasicExtractionAlgorithm;
 import technology.tabula.extractors.SpreadsheetExtractionAlgorithm;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -41,16 +41,18 @@ public class PdfboxTableExtractor implements TableExtractor {
 
 	@Override
 	@SuppressWarnings("DuplicatedCode")
-	public List<TableAsset> extract(PaperRef ref) throws DomainException {
-		File pdf = PdfboxCommon.requireExistingPdf(ref);
+	public List<TableAsset> extract(PdfHandle pdf) throws DomainException {
+		PaperRef ref = pdf.ref();
+		PDDocument doc = PdfboxHandle.document(pdf);
 		List<TableAsset> results = new ArrayList<>();
 
 		// 출력 디렉터리 (요청별 작업 폴더 아래 tables/)
 		Path baseDir = PdfboxCommon.workDir(ref, "tables");
 
-		try (PDDocument doc = PdfboxCommon.open(pdf);
-			 ObjectExtractor oe = PdfboxCommon.extractor(doc)) {
+		// ObjectExtractor.close()는 문서까지 닫으므로 닫지 않는다 (문서는 ParseService가 닫음)
+		ObjectExtractor oe = new ObjectExtractor(doc);
 
+		try {
 			Mode m = parseMode(mode);
 
 			SpreadsheetExtractionAlgorithm sea = new SpreadsheetExtractionAlgorithm();

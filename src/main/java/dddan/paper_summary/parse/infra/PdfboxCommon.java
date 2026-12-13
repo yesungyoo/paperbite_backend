@@ -2,8 +2,6 @@ package dddan.paper_summary.parse.infra;
 
 import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.model.PaperRef;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import technology.tabula.ObjectExtractor;
 
 import java.io.File;
 import java.io.IOException;
@@ -12,9 +10,7 @@ import java.nio.file.Path;
 
 /**
  * PDFBox + Tabula 사용 시 공통으로 필요한 유틸리티 클래스
- * - PDF 파일 존재 여부 검증
- * - PDDocument 로드
- * - Tabula ObjectExtractor 생성
+ * - PDF 파일 존재 여부 검증 (PdfboxPdfOpener에서 사용)
  * - 추출 중간 파일을 쓸 작업 폴더 경로 생성
  */
 
@@ -40,20 +36,6 @@ public final class PdfboxCommon {
 			throw new DomainException("PDF_NOT_FOUND: " + path);
 		}
 		return f;
-	}
-
-	public static PDDocument open(File pdf) throws IOException {
-		return PDDocument.load(pdf);
-	}
-
-	/**
-	 * Tabula를 이용한 표 추출을 위해 ObjectExtractor를 생성한다.
-	 *
-	 * @param doc 이미 로드된 PDDocument
-	 * @return Tabula ObjectExtractor
-	 */
-	public static ObjectExtractor extractor(PDDocument doc) {
-		return new ObjectExtractor(doc);
 	}
 
 	/**

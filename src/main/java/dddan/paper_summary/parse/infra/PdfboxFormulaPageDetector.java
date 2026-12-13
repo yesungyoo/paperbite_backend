@@ -1,8 +1,8 @@
 package dddan.paper_summary.parse.infra;
 
 import dddan.paper_summary.parse.domain.FormulaPageDetector;
+import dddan.paper_summary.parse.domain.PdfHandle;
 import dddan.paper_summary.common.error.DomainException;
-import dddan.paper_summary.parse.domain.model.PaperRef;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -10,7 +10,6 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.springframework.stereotype.Component;
 
-import java.io.File;
 import java.io.IOException;
 import java.util.*;
 
@@ -32,10 +31,10 @@ public class PdfboxFormulaPageDetector implements FormulaPageDetector {
 	private static final int MIN_MATH_CHARS = 20;
 
 	@Override
-	public Set<Integer> detect(PaperRef ref) throws DomainException {
-		File pdf = PdfboxCommon.requireExistingPdf(ref);
+	public Set<Integer> detect(PdfHandle pdf) throws DomainException {
+		PDDocument doc = PdfboxHandle.document(pdf);
 
-		try (PDDocument doc = PdfboxCommon.open(pdf)) {
+		try {
 			Map<Integer, Integer> counts = new HashMap<>();
 
 			PDFTextStripper stripper = new PDFTextStripper() {

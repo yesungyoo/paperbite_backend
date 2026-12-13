@@ -1,6 +1,7 @@
 package dddan.paper_summary.parse.infra;
 
 import dddan.paper_summary.parse.domain.PageImageExtractor;
+import dddan.paper_summary.parse.domain.PdfHandle;
 import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.model.PageImageAsset;
 import dddan.paper_summary.parse.domain.model.PaperRef;
@@ -13,7 +14,6 @@ import org.springframework.stereotype.Component;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -30,16 +30,17 @@ import java.util.TreeSet;
 public class PdfboxPageImageExtractor implements PageImageExtractor {
 
 	@Value("${parse.page-image.dpi:150}")
-	private float dpi;
+	private float dpi = 150;   // 스프링 밖(테스트)에서 생성해도 기본값 사용
 
 	@Override
-	public List<PageImageAsset> render(PaperRef ref, Set<Integer> pageNumbers) throws DomainException {
+	public List<PageImageAsset> render(PdfHandle pdf, Set<Integer> pageNumbers) throws DomainException {
 		if (pageNumbers == null || pageNumbers.isEmpty()) return List.of();
 
-		File pdf = PdfboxCommon.requireExistingPdf(ref);
+		PaperRef ref = pdf.ref();
+		PDDocument doc = PdfboxHandle.document(pdf);
 		Path outDir = PdfboxCommon.workDir(ref, "pages");
 
-		try (PDDocument doc = PdfboxCommon.open(pdf)) {
+		try {
 			PDFRenderer renderer = new PDFRenderer(doc);
 			int pageCount = doc.getNumberOfPages();
 			List<PageImageAsset> result = new ArrayList<>();

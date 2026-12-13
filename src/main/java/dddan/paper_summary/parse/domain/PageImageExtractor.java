@@ -1,7 +1,6 @@
 package dddan.paper_summary.parse.domain;
 
 import dddan.paper_summary.common.error.DomainException;
-import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.domain.model.PageImageAsset;
 
 import java.util.List;
@@ -17,5 +16,5 @@ public interface PageImageExtractor {
 	/**
 	 * @param pageNumbers 렌더링할 페이지 번호 (1부터)
 	 */
-	List<PageImageAsset> render(PaperRef ref, Set<Integer> pageNumbers) throws DomainException;
+	List<PageImageAsset> render(PdfHandle pdf, Set<Integer> pageNumbers) throws DomainException;
 }

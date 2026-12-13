@@ -1,5 +1,6 @@
 package dddan.paper_summary.parse.infra;
 
+import dddan.paper_summary.parse.domain.PdfHandle;
 import dddan.paper_summary.parse.domain.TextExtractor;
 import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.model.PaperRef;
@@ -8,14 +9,13 @@ import dddan.paper_summary.parse.domain.model.TextAsset;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.springframework.stereotype.Component;
 
-import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * PDFBox 기반 텍스트 추출기
- * - PDF를 "한 번만" 열어서
+ * - 요청에서 한 번 연 문서(PdfHandle)로
  *   1) 페이지별 텍스트(pageTexts)
  *   2) 전체 텍스트(fullText = pageTexts join)
  *   를 함께 생성한다.
@@ -27,10 +27,11 @@ import java.util.List;
 public class PdfboxTextExtractor implements TextExtractor {
 
     @Override
-    public TextAsset extract(PaperRef ref) throws DomainException {
-        File pdf = PdfboxCommon.requireExistingPdf(ref);
+    public TextAsset extract(PdfHandle pdf) throws DomainException {
+        PaperRef ref = pdf.ref();
+        PDDocument doc = PdfboxHandle.document(pdf);
 
-        try (PDDocument doc = PdfboxCommon.open(pdf)) {
+        try {
             int pageCount = doc.getNumberOfPages();
 
             // 1) 페이지별 텍스트 추출

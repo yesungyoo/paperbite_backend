@@ -1,6 +1,7 @@
 package dddan.paper_summary.parse.infra;
 
 import dddan.paper_summary.parse.domain.FigureExtractor;
+import dddan.paper_summary.parse.domain.PdfHandle;
 import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.model.FigureAsset;
 import dddan.paper_summary.parse.domain.model.PaperRef;
@@ -14,7 +15,6 @@ import org.springframework.stereotype.Component;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -24,14 +24,15 @@ import java.util.List;
 public class PdfboxFigureExtractor implements FigureExtractor {
 
 	@Override
-	public List<FigureAsset> extract(PaperRef ref) throws DomainException {
-		File pdf = PdfboxCommon.requireExistingPdf(ref);
+	public List<FigureAsset> extract(PdfHandle pdf) throws DomainException {
+		PaperRef ref = pdf.ref();
+		PDDocument doc = PdfboxHandle.document(pdf);
 		List<FigureAsset> results = new ArrayList<>();
 
 		// 출력 디렉터리 (요청별 작업 폴더 아래 figures/)
 		Path outDir = PdfboxCommon.workDir(ref, "figures");
 
-		try (PDDocument doc = PdfboxCommon.open(pdf)) {
+		try {
 			int pageIdx = 1;
 			int imgIdx = 1;
 
