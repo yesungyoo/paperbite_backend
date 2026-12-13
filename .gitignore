@@ -48,3 +48,7 @@ src/main/resources/properties/env.properties
 /pdf-pages/
 /pdfs/
 /local-storage/
+# 로컬 테스트 결과
+/result.json
+/arxiv.json
+/body.json

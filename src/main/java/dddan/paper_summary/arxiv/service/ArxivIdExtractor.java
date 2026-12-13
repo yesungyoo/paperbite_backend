@@ -9,7 +9,8 @@ import java.util.regex.Pattern;
  * 지원 형식:
  * - 신형 ID: 1706.03762, 1706.03762v7
  * - 구형 ID: hep-th/9711200, math.GT/0309136v2
- * - https://arxiv.org/abs/{id}, https://arxiv.org/pdf/{id}(.pdf), 끝 슬래시·쿼리·프래그먼트 포함
+ * - arXiv:{id} 접두어
+ * - https://arxiv.org/abs/{id}, /pdf/{id}(.pdf), /html/{id}, 끝 슬래시·쿼리·프래그먼트 포함
  * arXiv가 아닌 URL이거나 ID 형식이 아니면 빈 값을 반환한다.
  */
 public final class ArxivIdExtractor {
@@ -17,7 +18,8 @@ public final class ArxivIdExtractor {
 	private static final Pattern NEW_ID = Pattern.compile("\\d{4}\\.\\d{4,5}(v\\d+)?");
 	private static final Pattern OLD_ID = Pattern.compile("[a-z\\-]+(\\.[A-Z]{2})?/\\d{7}(v\\d+)?");
 	private static final Pattern ARXIV_URL_PREFIX = Pattern.compile(
-		"^(?:https?://)?(?:www\\.|export\\.)?arxiv\\.org/(?:abs|pdf)/", Pattern.CASE_INSENSITIVE);
+		"^(?:https?://)?(?:www\\.|export\\.)?arxiv\\.org/(?:abs|pdf|html)/", Pattern.CASE_INSENSITIVE);
+	private static final Pattern ARXIV_ID_PREFIX = Pattern.compile("^arxiv:\\s*", Pattern.CASE_INSENSITIVE);
 
 	private ArxivIdExtractor() {}
 
@@ -25,6 +27,9 @@ public final class ArxivIdExtractor {
 		if (input == null || input.isBlank()) return Optional.empty();
 
 		String s = input.trim();
+
+		// arXiv: 접두어 제거
+		s = ARXIV_ID_PREFIX.matcher(s).replaceFirst("");
 
 		// 쿼리·프래그먼트 제거
 		int cut = indexOfFirst(s, '?', '#');

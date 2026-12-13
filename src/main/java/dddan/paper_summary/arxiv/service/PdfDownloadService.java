@@ -13,11 +13,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Locale;
 
 /**
  * arXiv 논문의 PDF를 내려받는 서비스
  * - abs 링크를 pdf 링크로 변환, .pdf 확장자·https 보정
- * - arxiv.org 호스트만 허용 (리다이렉트 포함)
+ * - https + arxiv.org 호스트만 허용 (리다이렉트 포함)
+ * - 형식이 잘못된 주소는 IOException으로 감싸 다운로드 실패로 처리
  * - 설정된 최대 크기를 넘으면 중단하고, 내용이 PDF(%PDF-)가 아니면 실패로 처리
  * - 저장 위치는 호출하는 쪽이 정한다 (임시 파일 등, 삭제도 호출하는 쪽 책임)
  */
@@ -38,14 +40,13 @@ public class PdfDownloadService {
 	/**
 	 * arXiv의 abs 또는 pdf 링크에서 PDF를 내려받아 target에 저장
 	 * @throws PdfTooLargeException 최대 크기 초과
-	 * @throws IOException 그 외 다운로드 실패 (HTTP 오류, PDF 아님, 허용되지 않은 호스트 등)
+	 * @throws IOException 그 외 다운로드 실패 (HTTP 오류, PDF 아님, 허용되지 않은 주소, 잘못된 URL 등)
 	 */
 	public void download(String url, Path target) throws IOException {
 		String current = normalizeArxivPdfUrl(url);
 
 		for (int i = 0; i <= MAX_REDIRECTS; i++) {
-			URI uri = URI.create(current);
-			requireArxivHost(uri);
+			URI uri = toAllowedUri(current);
 
 			HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
 			conn.setInstanceFollowRedirects(false);   // 리다이렉트는 호스트를 확인하며 직접 따라감
@@ -61,7 +62,7 @@ public class PdfDownloadService {
 				if (code >= 300 && code < 400) {
 					String location = conn.getHeaderField("Location");
 					if (location == null) throw new IOException("Redirect without Location from " + current);
-					current = uri.resolve(location).toString();
+					current = resolveLocation(uri, location);
 					continue;
 				}
 				if (code / 100 != 2) {
@@ -86,7 +87,7 @@ public class PdfDownloadService {
 	}
 
 	/** 첫 바이트로 PDF인지 확인하고, 최대 크기를 넘으면 중단하며 복사 */
-	private void copyPdf(InputStream in, Path target, long maxBytes) throws IOException {
+	static void copyPdf(InputStream in, Path target, long maxBytes) throws IOException {
 		byte[] head = in.readNBytes(PDF_MAGIC.length);
 		if (!Arrays.equals(head, PDF_MAGIC)) {
 			throw new IOException("Downloaded content is not a PDF");
@@ -107,10 +108,38 @@ public class PdfDownloadService {
 		}
 	}
 
-	private void requireArxivHost(URI uri) throws IOException {
+	/**
+	 * 문자열 주소를 URI로 바꾸고 https + arxiv.org 호스트인지 확인
+	 * - 형식 오류(IllegalArgumentException)도 IOException으로 감싼다
+	 */
+	static URI toAllowedUri(String url) throws IOException {
+		URI uri;
+		try {
+			uri = URI.create(url);
+		} catch (IllegalArgumentException e) {
+			throw new IOException("Invalid URL: " + url, e);
+		}
+
+		if (!"https".equalsIgnoreCase(uri.getScheme())) {
+			throw new IOException("Only https is allowed: " + url);
+		}
 		String host = uri.getHost();
-		if (host == null || !(host.equalsIgnoreCase("arxiv.org") || host.toLowerCase().endsWith(".arxiv.org"))) {
+		if (host == null) {
+			throw new IOException("Host not allowed: null");
+		}
+		String lower = host.toLowerCase(Locale.ROOT);
+		if (!(lower.equals("arxiv.org") || lower.endsWith(".arxiv.org"))) {
 			throw new IOException("Host not allowed: " + host);
+		}
+		return uri;
+	}
+
+	/** 리다이렉트 Location을 현재 주소 기준으로 해석 (형식 오류는 IOException) */
+	private static String resolveLocation(URI base, String location) throws IOException {
+		try {
+			return base.resolve(location).toString();
+		} catch (IllegalArgumentException e) {
+			throw new IOException("Invalid redirect location: " + location, e);
 		}
 	}
 
