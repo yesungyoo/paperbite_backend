@@ -44,12 +44,13 @@ class ParseServiceStorageFailureTest {
 	private ParseService serviceWith(AssetStorage storage, List<FigureAsset> figures) {
 		return new ParseService(
 			storage,
-			ref -> TextAsset.builder().fullText("").pageTexts(List.of()).pageCount(1).build(),
-			ref -> List.of(),            // 표 없음
-			ref -> figures,              // 그림
+			FakePdfHandle::new,          // PDF 열기 (가짜)
+			pdf -> TextAsset.builder().fullText("").pageTexts(List.of()).pageCount(1).build(),
+			pdf -> List.of(),            // 표 없음
+			pdf -> figures,              // 그림
 			(ref, text) -> List.of(),    // 섹션 없음
-			ref -> Set.of(),             // 수식 페이지 없음
-			(ref, pages) -> List.of()
+			pdf -> Set.of(),             // 수식 페이지 없음
+			(pdf, pages) -> List.of()
 		);
 	}
 

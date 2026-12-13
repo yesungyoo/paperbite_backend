@@ -39,7 +39,7 @@ class ParseServiceExtractionFailureTest {
 	}
 
 	private static final TextExtractor EMPTY_TEXT =
-		ref -> TextAsset.builder().fullText("").pageTexts(List.of()).pageCount(1).build();
+		pdf -> TextAsset.builder().fullText("").pageTexts(List.of()).pageCount(1).build();
 
 	private ParseService serviceWith(AssetStorage storage, TextExtractor textExtractor) {
 		return serviceWith(storage, textExtractor, (ref, text) -> List.of());
@@ -49,12 +49,13 @@ class ParseServiceExtractionFailureTest {
 		SectionTextExtractor sectionTextExtractor) {
 		return new ParseService(
 			storage,
+			FakePdfHandle::new,
 			textExtractor,
-			ref -> List.of(),
-			ref -> List.of(),
+			pdf -> List.of(),
+			pdf -> List.of(),
 			sectionTextExtractor,
-			ref -> Set.of(),
-			(ref, pages) -> List.of()
+			pdf -> Set.of(),
+			(pdf, pages) -> List.of()
 		);
 	}
 
@@ -62,7 +63,7 @@ class ParseServiceExtractionFailureTest {
 	@DisplayName("라이브러리 런타임 예외도 PARSE 실패로 반환하고 저장소는 건드리지 않는다")
 	void runtimeExceptionIsParseFailure() {
 		RecordingStorage storage = new RecordingStorage();
-		ParseService service = serviceWith(storage, ref -> {
+		ParseService service = serviceWith(storage, pdf -> {
 			throw new IllegalStateException("broken xref table");
 		});
 
@@ -78,7 +79,7 @@ class ParseServiceExtractionFailureTest {
 	@DisplayName("DomainException은 기존처럼 PARSE 실패로 반환한다")
 	void domainExceptionIsParseFailure() {
 		RecordingStorage storage = new RecordingStorage();
-		ParseService service = serviceWith(storage, ref -> {
+		ParseService service = serviceWith(storage, pdf -> {
 			throw new DomainException("PDF_OPEN_FAILED");
 		});
 

@@ -1,7 +1,6 @@
 package dddan.paper_summary.parse.domain;
 
 import dddan.paper_summary.common.error.DomainException;
-import dddan.paper_summary.parse.domain.model.PaperRef;
 
 import java.util.Set;
 
@@ -14,5 +13,5 @@ public interface FormulaPageDetector {
 	/**
 	 * @return 수식이 있는 페이지 번호 (1부터)
 	 */
-	Set<Integer> detect(PaperRef ref) throws DomainException;
+	Set<Integer> detect(PdfHandle pdf) throws DomainException;
 }

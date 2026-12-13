@@ -29,6 +29,7 @@ import java.util.stream.Stream;
  * policy:
  * - ParseService는 저장소 구현(GCS 등)을 몰라야 한다.
  * - 업로드는 AssetStorage(store)가 담당하고, 반환값은 objectName(papers/{key}/...)이다.
+ * - PDF는 요청마다 한 번만 열고(PdfOpener), 모든 추출기가 같은 문서(PdfHandle)를 쓴 뒤 닫는다.
  * - 추출기 호출 중 예외는 종류와 관계없이 PARSE 실패로 반환한다. (손상·특이한 PDF에서 라이브러리가 던지는 런타임 예외 포함)
  * - 추출 이후 매핑 단계의 예외는 서버 오류(500)로 남겨 PDF 문제와 구분한다.
  * - 업로드 도중 실패하면 같은 키로 저장된 자산을 모두 지우고 STORAGE 실패로 반환한다.
@@ -42,6 +43,7 @@ public class ParseService implements ParseUseCase {
 	private static final Logger log = LoggerFactory.getLogger(ParseService.class);
 
 	private final AssetStorage assetStorage;          // 포트만 사용
+	private final PdfOpener pdfOpener;                // PDF 열기 (요청당 한 번)
 	private final TextExtractor textExtractor;
 	private final TableExtractor tableExtractor;
 	private final FigureExtractor figureExtractor;
@@ -80,15 +82,15 @@ public class ParseService implements ParseUseCase {
 		List<FigureAsset> figures;
 		List<PageImageAsset> formulaPages;
 
-		try {
-			text = textExtractor.extract(ref);
+		try (PdfHandle pdf = pdfOpener.open(ref)) {
+			text = textExtractor.extract(pdf);
 			sections = sectionTextExtractor.extract(ref, text);
-			tables = tableExtractor.extract(ref);
-			figures = figureExtractor.extract(ref);
+			tables = tableExtractor.extract(pdf);
+			figures = figureExtractor.extract(pdf);
 
 			// 수식 페이지를 찾아 그 페이지만 렌더링
-			Set<Integer> formulaPageNumbers = formulaPageDetector.detect(ref);
-			formulaPages = pageImageExtractor.render(ref, formulaPageNumbers);
+			Set<Integer> formulaPageNumbers = formulaPageDetector.detect(pdf);
+			formulaPages = pageImageExtractor.render(pdf, formulaPageNumbers);
 
 			log.info("[PARSE] paperId={} extracted: pages={}, sections={}, tables={}, figures={}, formulaPages={}",
 				ref.getPaperId(),
