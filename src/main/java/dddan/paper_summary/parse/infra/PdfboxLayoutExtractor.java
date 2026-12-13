@@ -1,0 +1,312 @@
+package dddan.paper_summary.parse.infra;
+
+import dddan.paper_summary.common.error.DomainException;
+import dddan.paper_summary.parse.domain.LayoutExtractor;
+import dddan.paper_summary.parse.domain.PdfHandle;
+import dddan.paper_summary.parse.domain.layout.*;
+import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
+import org.apache.pdfbox.util.Matrix;
+import org.springframework.stereotype.Component;
+
+import java.awt.geom.Point2D;
+import java.io.IOException;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * PDFBox로 페이지 레이아웃을 모으는 구현체
+ * - 텍스트 줄: 줄마다 텍스트와 영역
+ * - 캡션: "Table 3:", "Table 1.", "Figure 2.1:", "Figure G.12:" 처럼 번호 뒤에 ':' 또는 '.'이 오는 줄의 시작
+ *   ("Table 2 shows ..." 같은 본문 언급은 번호 뒤에 구분자가 없어 제외)
+ * - 그래픽 객체: 실제로 그려진 선·도형·이미지의 영역 (페이지 리소스에만 있고 그려지지 않은 이미지는 제외)
+ * - 본문 끝: 첫 "References" 단독 줄 (섹션 분리와 같은 규칙)
+ * 좌표는 페이지 왼쪽 위가 원점인 PDF 포인트 단위다.
+ */
+@Component
+public class PdfboxLayoutExtractor implements LayoutExtractor {
+
+	static final Pattern CAPTION_PATTERN = Pattern.compile(
+		"^\\s*(Table|TABLE|Figure|FIGURE|Fig\\.)\\s*((?:[A-Z]\\.)?\\d+(?:\\.\\d+)?)\\s*[:.](?:\\s|$)");
+
+	/** SectionSplitter의 References 규칙과 같게 유지 */
+	private static final Pattern REFERENCES_PATTERN =
+		Pattern.compile("^\\s*references\\s*$", Pattern.CASE_INSENSITIVE);
+
+	/** 이 두께보다 얇으면 선으로 본다 (pt) */
+	private static final float LINE_THICKNESS = 1.5f;
+
+	/** 단어 사이가 이 간격(pt)보다 넓으면 다른 줄로 나눈다 (보통 단어 간격은 2~5pt) */
+	private static final float WORD_GAP_SPLIT = 15f;
+
+	/** 페이지 면적의 이 비율 이상인 도형은 배경으로 보고 제외 */
+	private static final float BACKGROUND_RATIO = 0.8f;
+
+	@Override
+	public DocumentLayout extract(PdfHandle pdf) throws DomainException {
+		PDDocument doc = PdfboxHandle.document(pdf);
+
+		try {
+			Map<Integer, List<TextLine>> linesByPage = collectLines(doc);
+
+			List<PageLayout> pages = new ArrayList<>();
+			Set<String> seenCaptions = new HashSet<>();
+			DocumentLayout.Position bodyEnd = null;
+
+			for (int i = 0; i < doc.getNumberOfPages(); i++) {
+				int pageNumber = i + 1;
+				PDPage page = doc.getPage(i);
+				PDRectangle crop = page.getCropBox();
+
+				List<TextLine> lines = linesByPage.getOrDefault(pageNumber, List.of());
+
+				List<Caption> captions = new ArrayList<>();
+				for (TextLine line : lines) {
+					if (bodyEnd == null && REFERENCES_PATTERN.matcher(line.text()).matches()) {
+						bodyEnd = new DocumentLayout.Position(pageNumber, line.box().top());
+					}
+					Caption caption = toCaption(line);
+					// 같은 번호가 다시 나오면 처음 것만 (본문 순서상 앞의 것이 실제 캡션)
+					if (caption != null && seenCaptions.add(caption.name())) {
+						captions.add(caption);
+					}
+				}
+
+				GraphicsCollector collector = new GraphicsCollector(page, pageNumber);
+				collector.processPage(page);
+
+				pages.add(new PageLayout(pageNumber, crop.getWidth(), crop.getHeight(),
+					lines, captions, collector.graphics));
+			}
+
+			return new DocumentLayout(pages, Optional.ofNullable(bodyEnd));
+
+		} catch (IOException e) {
+			throw new DomainException("PDF_LAYOUT_EXTRACT_FAILED: " + e.getMessage(), e);
+		}
+	}
+
+	/** 줄 텍스트가 캡션으로 시작하면 Caption, 아니면 null */
+	static Caption toCaption(TextLine line) {
+		Matcher m = CAPTION_PATTERN.matcher(line.text());
+		if (!m.find()) return null;
+		CaptionKind kind = m.group(1).toUpperCase(Locale.ROOT).startsWith("TABLE")
+			? CaptionKind.TABLE : CaptionKind.FIGURE;
+		return new Caption(line.pageNumber(), kind, m.group(2), line.box());
+	}
+
+	/** 페이지별 텍스트 줄 (콘텐츠 순서대로, 2단 논문은 컬럼별로 나뉜 줄이 나온다) */
+	private Map<Integer, List<TextLine>> collectLines(PDDocument doc) throws IOException {
+		Map<Integer, List<TextLine>> result = new HashMap<>();
+
+		PDFTextStripper stripper = new PDFTextStripper() {
+			// writeString은 단어 단위로 불리므로 줄 구분자가 나올 때까지 단어를 모은다
+			private final List<String> words = new ArrayList<>();
+			private final List<List<TextPosition>> wordPositions = new ArrayList<>();
+
+			@Override
+			protected void writeString(String word, List<TextPosition> positions) {
+				if (positions.isEmpty()) return;
+				words.add(word);
+				wordPositions.add(new ArrayList<>(positions));
+			}
+
+			@Override
+			protected void writeLineSeparator() {
+				flush();
+			}
+
+			@Override
+			protected void endPage(PDPage page) throws IOException {
+				flush();
+				super.endPage(page);
+			}
+
+			/** 모은 단어를 줄로 만든다. 단어 사이가 크게 벌어지면(나란히 놓인 캡션, 컬럼 등) 다른 줄로 나눈다 */
+			private void flush() {
+				int start = 0;
+				for (int i = 1; i <= words.size(); i++) {
+					boolean split = (i == words.size()) || gap(wordPositions.get(i - 1), wordPositions.get(i)) > WORD_GAP_SPLIT;
+					if (split) {
+						addLine(start, i);
+						start = i;
+					}
+				}
+				words.clear();
+				wordPositions.clear();
+			}
+
+			private float gap(List<TextPosition> left, List<TextPosition> right) {
+				TextPosition last = left.get(left.size() - 1);
+				return right.get(0).getXDirAdj() - (last.getXDirAdj() + last.getWidthDirAdj());
+			}
+
+			private void addLine(int from, int to) {
+				String line = String.join(" ", words.subList(from, to)).trim();
+				if (line.isEmpty()) return;
+
+				float x0 = Float.MAX_VALUE, top = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
+				for (int w = from; w < to; w++) {
+					for (TextPosition p : wordPositions.get(w)) {
+						x0 = Math.min(x0, p.getXDirAdj());
+						x1 = Math.max(x1, p.getXDirAdj() + p.getWidthDirAdj());
+						top = Math.min(top, p.getYDirAdj() - p.getHeightDir());
+						bottom = Math.max(bottom, p.getYDirAdj());
+					}
+				}
+				int pageNumber = getCurrentPageNo();
+				result.computeIfAbsent(pageNumber, k -> new ArrayList<>())
+					.add(new TextLine(pageNumber, line, new Box(x0, top, x1, bottom)));
+			}
+		};
+		stripper.setSortByPosition(false);
+		stripper.getText(doc);
+		return result;
+	}
+
+	/**
+	 * 페이지의 그래픽 객체(선·도형·이미지) 영역 수집
+	 * - 경로는 칠하거나 그을 때(stroke/fill)만 기록하고, 클리핑만 하는 경로는 버린다.
+	 */
+	private static final class GraphicsCollector extends PDFGraphicsStreamEngine {
+
+		private final int pageNumber;
+		private final float cropLeft;
+		private final float cropTop;
+		private final float pageArea;
+		private final List<Graphic> graphics = new ArrayList<>();
+
+		private float minX, minY, maxX, maxY;
+		private boolean hasPath;
+		private final Point2D.Float current = new Point2D.Float();
+
+		GraphicsCollector(PDPage page, int pageNumber) {
+			super(page);
+			this.pageNumber = pageNumber;
+			PDRectangle crop = page.getCropBox();
+			this.cropLeft = crop.getLowerLeftX();
+			this.cropTop = crop.getUpperRightY();
+			this.pageArea = crop.getWidth() * crop.getHeight();
+			resetPath();
+		}
+
+		private void resetPath() {
+			minX = minY = Float.MAX_VALUE;
+			maxX = maxY = -Float.MAX_VALUE;
+			hasPath = false;
+		}
+
+		private void addPoint(double x, double y) {
+			minX = (float) Math.min(minX, x);
+			minY = (float) Math.min(minY, y);
+			maxX = (float) Math.max(maxX, x);
+			maxY = (float) Math.max(maxY, y);
+			hasPath = true;
+		}
+
+		/** PDF 좌표(왼쪽 아래 원점) → 페이지 좌표(왼쪽 위 원점) */
+		private Box toBox(float left, float lowY, float right, float highY) {
+			return new Box(left - cropLeft, cropTop - highY, right - cropLeft, cropTop - lowY);
+		}
+
+		private void recordPath() {
+			if (!hasPath) return;
+			Box box = toBox(minX, minY, maxX, maxY);
+			resetPath();
+			if (box.area() >= pageArea * BACKGROUND_RATIO) return;
+
+			GraphicKind kind = (box.width() < LINE_THICKNESS || box.height() < LINE_THICKNESS)
+				? GraphicKind.LINE : GraphicKind.SHAPE;
+			graphics.add(new Graphic(pageNumber, kind, box));
+		}
+
+		@Override
+		public void appendRectangle(Point2D p0, Point2D p1, Point2D p2, Point2D p3) {
+			addPoint(p0.getX(), p0.getY());
+			addPoint(p1.getX(), p1.getY());
+			addPoint(p2.getX(), p2.getY());
+			addPoint(p3.getX(), p3.getY());
+		}
+
+		@Override
+		public void drawImage(PDImage pdImage) {
+			Matrix ctm = getGraphicsState().getCurrentTransformationMatrix();
+			// 이미지는 단위 사각형을 CTM으로 변환한 영역에 그려진다
+			float[][] corners = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+			float l = Float.MAX_VALUE, b = Float.MAX_VALUE, r = -Float.MAX_VALUE, t = -Float.MAX_VALUE;
+			for (float[] c : corners) {
+				Point2D.Float p = ctm.transformPoint(c[0], c[1]);
+				l = Math.min(l, p.x);
+				r = Math.max(r, p.x);
+				b = Math.min(b, p.y);
+				t = Math.max(t, p.y);
+			}
+			graphics.add(new Graphic(pageNumber, GraphicKind.IMAGE, toBox(l, b, r, t)));
+		}
+
+		@Override
+		public void clip(int windingRule) {
+			// 클리핑 경로는 그려지지 않으므로 기록하지 않음 (이어지는 endPath에서 버림)
+		}
+
+		@Override
+		public void moveTo(float x, float y) {
+			addPoint(x, y);
+			current.setLocation(x, y);
+		}
+
+		@Override
+		public void lineTo(float x, float y) {
+			addPoint(x, y);
+			current.setLocation(x, y);
+		}
+
+		@Override
+		public void curveTo(float x1, float y1, float x2, float y2, float x3, float y3) {
+			addPoint(x1, y1);
+			addPoint(x2, y2);
+			addPoint(x3, y3);
+			current.setLocation(x3, y3);
+		}
+
+		@Override
+		public Point2D getCurrentPoint() {
+			return current;
+		}
+
+		@Override
+		public void closePath() {
+		}
+
+		@Override
+		public void endPath() {
+			resetPath();
+		}
+
+		@Override
+		public void strokePath() {
+			recordPath();
+		}
+
+		@Override
+		public void fillPath(int windingRule) {
+			recordPath();
+		}
+
+		@Override
+		public void fillAndStrokePath(int windingRule) {
+			recordPath();
+		}
+
+		@Override
+		public void shadingFill(COSName shadingName) {
+		}
+	}
+}

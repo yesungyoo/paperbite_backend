@@ -30,3 +30,8 @@ paperbite:
 
   cors:
     allowed-origins: ${PAPERBITE_CORS_ORIGINS:http://localhost:3000}
+
+# PDFBox는 폰트 매핑 누락 등 처리에 지장 없는 경고를 대량으로 남겨서 ERROR만 출력
+logging:
+  level:
+    org.apache.pdfbox: ERROR

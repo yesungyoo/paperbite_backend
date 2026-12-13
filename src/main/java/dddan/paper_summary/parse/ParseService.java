@@ -3,6 +3,8 @@ package dddan.paper_summary.parse;
 import dddan.paper_summary.parse.domain.*;
 import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.model.*;
+import dddan.paper_summary.parse.domain.layout.CaptionKind;
+import dddan.paper_summary.parse.domain.layout.DocumentLayout;
 
 import dddan.paper_summary.parse.domain.section.SectionOrderFiller;
 
@@ -50,19 +52,24 @@ public class ParseService implements ParseUseCase {
 	private final SectionTextExtractor sectionTextExtractor;
 	private final FormulaPageDetector formulaPageDetector; // 수식 페이지 탐지
 	private final PageImageExtractor pageImageExtractor;   // 페이지 이미지 렌더링
+	private final LayoutExtractor layoutExtractor;         // 줄 좌표·캡션·그래픽 객체 (표·그림 잘라내기 준비)
 
 	@Override
 	public ParseResult parse(PaperRef ref) {
+		// 저장 키를 먼저 정해 로그에서 요청을 구분하는 데에도 쓴다 (paperId는 아직 채워지지 않음)
+		String storageKey = resolveStorageKey(ref);
+
 		// 요청별 작업 폴더 생성 (동시 요청끼리 중간 파일이 섞이지 않도록)
 		Path workDir;
 		try {
 			workDir = Files.createTempDirectory("paperbite-parse-");
 		} catch (IOException e) {
-			log.error("[PARSE] paperId={} workDir create failed: {}", ref.getPaperId(), e.getMessage(), e);
+			log.error("[PARSE] key={} workDir create failed: {}", storageKey, e.getMessage(), e);
 			return ParseResult.error(ref.getPaperId(), "WORKDIR_CREATE_FAILED: " + e.getMessage());
 		}
 
 		PaperRef workRef = ref.toBuilder()
+			.storageKey(storageKey)
 			.workDir(workDir.toString())
 			.build();
 
@@ -75,6 +82,8 @@ public class ParseService implements ParseUseCase {
 	}
 
 	private ParseResult doParse(PaperRef ref) {
+		String key = ref.getStorageKey();   // parse()에서 정한 저장 키 (로그 구분용으로도 사용)
+
 		// 1) 추출 (추출기 호출 중 어떤 예외든 PARSE 실패, tablePath/imagePath는 우선 작업 폴더 경로)
 		TextAsset text;
 		List<SectionAsset> sections;
@@ -92,8 +101,16 @@ public class ParseService implements ParseUseCase {
 			Set<Integer> formulaPageNumbers = formulaPageDetector.detect(pdf);
 			formulaPages = pageImageExtractor.render(pdf, formulaPageNumbers);
 
-			log.info("[PARSE] paperId={} extracted: pages={}, sections={}, tables={}, figures={}, formulaPages={}",
-				ref.getPaperId(),
+			// 레이아웃 (아직 결과에 쓰지 않고, 본문 캡션 수만 기록)
+			DocumentLayout layout = layoutExtractor.extract(pdf);
+			log.info("[LAYOUT] key={} bodyEnd={} bodyCaptions: tables={}, figures={}",
+				key,
+				layout.bodyEnd().map(e -> "p" + e.pageNumber()).orElse("none"),
+				layout.bodyCaptionCount(CaptionKind.TABLE),
+				layout.bodyCaptionCount(CaptionKind.FIGURE));
+
+			log.info("[PARSE] key={} extracted: pages={}, sections={}, tables={}, figures={}, formulaPages={}",
+				key,
 				(text != null ? text.getPageCount() : -1),
 				(sections != null ? sections.size() : 0),
 				(tables != null ? tables.size() : 0),
@@ -102,11 +119,11 @@ public class ParseService implements ParseUseCase {
 			);
 
 		} catch (DomainException e) {
-			log.error("[PARSE] paperId={} failed: {}", ref.getPaperId(), e.getMessage(), e);
+			log.error("[PARSE] key={} failed: {}", key, e.getMessage(), e);
 			return ParseResult.error(ref.getPaperId(), e.getMessage());
 		} catch (RuntimeException e) {
 			// PDFBox·Tabula가 손상되거나 특이한 PDF에서 던지는 예외 (NPE, IllegalArgumentException 등)
-			log.error("[PARSE] paperId={} unexpected extraction error", ref.getPaperId(), e);
+			log.error("[PARSE] key={} unexpected extraction error", key, e);
 			return ParseResult.error(ref.getPaperId(), "EXTRACTION_FAILED: " + e.getClass().getSimpleName());
 		}
 
@@ -122,9 +139,9 @@ public class ParseService implements ParseUseCase {
 				.sorted(Map.Entry.comparingByKey())
 				.map(e -> "sec" + e.getKey() + "->p" + e.getValue())
 				.collect(Collectors.joining(", "));
-			log.info("[MAP] paperId={} sectionStartPages: {}", ref.getPaperId(), mapStr);
+			log.info("[MAP] key={} sectionStartPages: {}", key, mapStr);
 		} else {
-			log.warn("[MAP] paperId={} sectionStartPages: (empty)", ref.getPaperId());
+			log.warn("[MAP] key={} sectionStartPages: (empty)", key);
 		}
 
 		// 3) tables/figures에 sectionOrder 채우기
@@ -133,8 +150,8 @@ public class ParseService implements ParseUseCase {
 		List<FigureAsset> mappedFigures = mapped.getFigures();
 
 		// 4) 업로드 (실패하면 이 키로 저장된 자산을 전부 지우고 STORAGE 실패)
-		String paperIdForStorage = resolveStorageKey(ref); // 서버가 정한 키 또는 요청별 UUID
-		log.info("[PARSE] paperId={} storageKey={}", ref.getPaperId(), paperIdForStorage);
+		String paperIdForStorage = key;
+		log.info("[PARSE] key={} filename={}", key, ref.getFilename());
 
 		List<TableAsset> uploadedTables;
 		List<FigureAsset> uploadedFigures;
@@ -144,8 +161,7 @@ public class ParseService implements ParseUseCase {
 			uploadedFigures = uploadFigures(ref, paperIdForStorage, mappedFigures);
 			uploadedFormulaPages = uploadFormulaPages(ref, paperIdForStorage, formulaPages);
 		} catch (RuntimeException e) {   // 저장소 실패(DomainException), 작업 파일 읽기 실패(UncheckedIOException)
-			log.error("[PARSE] paperId={} storageKey={} upload failed: {}",
-				ref.getPaperId(), paperIdForStorage, e.getMessage(), e);
+			log.error("[PARSE] key={} upload failed: {}", key, e.getMessage(), e);
 			deleteStoredAssets(paperIdForStorage);
 			return ParseResult.storageError(ref.getPaperId(), e.getMessage());
 		}
@@ -237,9 +253,9 @@ public class ParseService implements ParseUseCase {
 	private void deleteStoredAssets(String paperKey) {
 		try {
 			assetStorage.deleteAll(paperKey);
-			log.info("[PARSE] storageKey={} stored assets deleted after upload failure", paperKey);
+			log.info("[PARSE] key={} stored assets deleted after upload failure", paperKey);
 		} catch (RuntimeException e) {
-			log.warn("[PARSE] storageKey={} cleanup failed: {}", paperKey, e.getMessage(), e);
+			log.warn("[PARSE] key={} cleanup failed: {}", paperKey, e.getMessage(), e);
 		}
 	}
 
