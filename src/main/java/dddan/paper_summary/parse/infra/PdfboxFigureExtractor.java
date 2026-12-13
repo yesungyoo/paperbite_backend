@@ -91,7 +91,7 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 				pageImage = renderer.renderImageWithDPI(caption.pageNumber() - 1, dpi, ImageType.RGB);
 				renderedPage = caption.pageNumber();
 			}
-			BufferedImage cropped = crop(pageImage, region.get(), scale);
+			BufferedImage cropped = PdfboxCommon.crop(pageImage, region.get(), scale);
 			if (cropped == null) continue;
 
 			Path filePath = outDir.resolve("p" + caption.pageNumber() + "_fig" + (seq++) + ".png");
@@ -106,20 +106,6 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 				.build());
 		}
 		return results;
-	}
-
-	/** 포인트 좌표 영역을 렌더링 이미지 픽셀로 바꿔 잘라냄 (이미지 밖은 잘라 맞춤) */
-	static BufferedImage crop(BufferedImage image, Box box, float scale) {
-		int x0 = clamp(Math.round(box.x0() * scale), image.getWidth());
-		int y0 = clamp(Math.round(box.top() * scale), image.getHeight());
-		int x1 = clamp(Math.round(box.x1() * scale), image.getWidth());
-		int y1 = clamp(Math.round(box.bottom() * scale), image.getHeight());
-		if (x1 <= x0 || y1 <= y0) return null;
-		return image.getSubimage(x0, y0, x1 - x0, y1 - y0);
-	}
-
-	private static int clamp(int v, int max) {
-		return Math.max(0, Math.min(v, max));
 	}
 
 	/** 캡션이 없는 문서: 본문 페이지의 이미지 객체를 그대로 저장 */

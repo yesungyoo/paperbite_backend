@@ -123,6 +123,8 @@ public final class SectionOrderFiller {
                 .pageNumber(t.getPageNumber())
                 .sectionOrder(sectionOrder)
                 .tablePath(t.getTablePath())
+                .imagePath(t.getImagePath())
+                .caption(t.getCaption())
                 .region(t.getRegion())
                 .build();
     }

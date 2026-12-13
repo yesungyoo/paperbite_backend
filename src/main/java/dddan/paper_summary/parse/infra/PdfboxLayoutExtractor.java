@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * PDFBox로 페이지 레이아웃을 모으는 구현체
@@ -34,11 +35,14 @@ import java.util.regex.Pattern;
 public class PdfboxLayoutExtractor implements LayoutExtractor {
 
 	static final Pattern CAPTION_PATTERN = Pattern.compile(
-		"^\\s*(Table|TABLE|Figure|FIGURE|Fig\\.)\\s*((?:[A-Z]\\.)?\\d+(?:\\.\\d+)?)\\s*[:.](?:\\s|$)");
+		"^\\s*(Table|TABLE|Figure|FIGURE|Fig\\.)\\s*((?:[A-Z]\\.)?\\d+(?:\\.\\d+)?)\\s*([:.])(?:\\s|$)");
 
 	/** SectionSplitter의 References 규칙과 같게 유지 */
 	private static final Pattern REFERENCES_PATTERN =
 		Pattern.compile("^\\s*references\\s*$", Pattern.CASE_INSENSITIVE);
+
+	/** 후보의 이 비율 이상이 쓰는 구분 기호를 논문의 캡션 형식으로 봄 */
+	private static final double DOMINANT_DELIMITER_RATIO = 0.8;
 
 	/** 이 두께보다 얇으면 선으로 본다 (pt) */
 	private static final float LINE_THICKNESS = 1.5f;
@@ -56,8 +60,8 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 		try {
 			Map<Integer, List<TextLine>> linesByPage = collectLines(doc);
 
+			Map<Integer, List<Caption>> captionsByPage = selectCaptions(linesByPage, doc.getNumberOfPages());
 			List<PageLayout> pages = new ArrayList<>();
-			Set<String> seenCaptions = new HashSet<>();
 			DocumentLayout.Position bodyEnd = null;
 
 			for (int i = 0; i < doc.getNumberOfPages(); i++) {
@@ -66,16 +70,9 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 				PDRectangle crop = page.getCropBox();
 
 				List<TextLine> lines = linesByPage.getOrDefault(pageNumber, List.of());
-
-				List<Caption> captions = new ArrayList<>();
 				for (TextLine line : lines) {
 					if (bodyEnd == null && REFERENCES_PATTERN.matcher(line.text()).matches()) {
 						bodyEnd = new DocumentLayout.Position(pageNumber, line.box().top());
-					}
-					Caption caption = toCaption(line);
-					// 같은 번호가 다시 나오면 처음 것만 (본문 순서상 앞의 것이 실제 캡션)
-					if (caption != null && seenCaptions.add(caption.name())) {
-						captions.add(caption);
 					}
 				}
 
@@ -83,7 +80,7 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 				collector.processPage(page);
 
 				pages.add(new PageLayout(pageNumber, crop.getWidth(), crop.getHeight(),
-					lines, captions, collector.graphics));
+					lines, captionsByPage.getOrDefault(pageNumber, List.of()), collector.graphics));
 			}
 
 			return new DocumentLayout(pages, Optional.ofNullable(bodyEnd));
@@ -91,6 +88,51 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 		} catch (IOException e) {
 			throw new DomainException("PDF_LAYOUT_EXTRACT_FAILED: " + e.getMessage(), e);
 		}
+	}
+
+	/**
+	 * 캡션 후보 중 실제 캡션을 고른다.
+	 * - 한 논문은 번호 뒤 구분 기호(':' 또는 '.')를 통일하므로, 표·그림 각각 후보의 대부분(80% 이상)이 쓰는 기호와
+	 *   다른 후보는 본문에서 표·그림을 언급하며 줄이 시작된 경우로 보고 뺀다. ("Table 6. In this table, ...")
+	 * - 같은 번호가 다시 나오면 처음 것만 남긴다.
+	 */
+	static Map<Integer, List<Caption>> selectCaptions(Map<Integer, List<TextLine>> linesByPage, int pageCount) {
+		List<TextLine> candidates = new ArrayList<>();
+		for (int p = 1; p <= pageCount; p++) {
+			for (TextLine line : linesByPage.getOrDefault(p, List.of())) {
+				if (toCaption(line) != null) candidates.add(line);
+			}
+		}
+
+		// 표·그림 각각 가장 많이 쓰는 구분 기호 (표와 그림의 형식이 다른 논문도 있음)
+		Map<CaptionKind, Character> dominant = new EnumMap<>(CaptionKind.class);
+		for (CaptionKind kind : CaptionKind.values()) {
+			List<TextLine> ofKind = candidates.stream().filter(l -> toCaption(l).kind() == kind).toList();
+			ofKind.stream()
+				.collect(Collectors.groupingBy(PdfboxLayoutExtractor::delimiter, Collectors.counting()))
+				.entrySet().stream()
+				.filter(e -> e.getValue() >= ofKind.size() * DOMINANT_DELIMITER_RATIO)
+				.findFirst()
+				.ifPresent(e -> dominant.put(kind, e.getKey()));
+		}
+
+		Map<Integer, List<Caption>> result = new HashMap<>();
+		Set<String> seen = new HashSet<>();
+		for (TextLine line : candidates) {
+			Caption caption = toCaption(line);
+			Character expected = dominant.get(caption.kind());
+			if (expected != null && delimiter(line) != expected) continue;
+			if (seen.add(caption.name())) {
+				result.computeIfAbsent(caption.pageNumber(), k -> new ArrayList<>()).add(caption);
+			}
+		}
+		return result;
+	}
+
+	/** 캡션 번호 뒤 구분 기호 */
+	private static char delimiter(TextLine line) {
+		Matcher m = CAPTION_PATTERN.matcher(line.text());
+		return m.find() ? m.group(3).charAt(0) : ' ';
 	}
 
 	/** 줄 텍스트가 캡션으로 시작하면 Caption, 아니면 null */

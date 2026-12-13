@@ -162,4 +162,22 @@ class PdfboxLayoutExtractorTest {
 	void ignoresInTextMention(String text) {
 		assertNull(PdfboxLayoutExtractor.toCaption(new TextLine(1, text, new Box(0, 0, 1, 1))));
 	}
+
+	@Test
+	@DisplayName("논문 대부분이 쓰는 구분 기호와 다른 후보는 본문 줄로 보고 빼며, 같은 번호의 실제 캡션을 남긴다")
+	void dropsCandidatesWithMinorityDelimiter() {
+		List<TextLine> page1 = List.of(
+			new TextLine(1, "Table 1: Results.", new Box(0, 10, 1, 11)),
+			new TextLine(1, "Table 2: More results.", new Box(0, 20, 1, 21)),
+			new TextLine(1, "Table 4. In this table, we report the average.", new Box(0, 30, 1, 31)));
+		List<TextLine> page2 = List.of(
+			new TextLine(2, "Table 3: Ablation.", new Box(0, 10, 1, 11)),
+			new TextLine(2, "Table 4: Model size.", new Box(0, 20, 1, 21)),
+			new TextLine(2, "Figure 1: Overview.", new Box(0, 30, 1, 31)));
+
+		var selected = PdfboxLayoutExtractor.selectCaptions(java.util.Map.of(1, page1, 2, page2), 2);
+
+		assertEquals(List.of("Table 1", "Table 2"), selected.get(1).stream().map(Caption::name).toList());
+		assertEquals(List.of("Table 3", "Table 4", "Figure 1"), selected.get(2).stream().map(Caption::name).toList());
+	}
 }

@@ -52,7 +52,7 @@ class ParseServiceExtractionFailureTest {
 			storage,
 			FakePdfHandle::new,
 			textExtractor,
-			pdf -> List.of(),
+			(pdf, layout) -> List.of(),
 			(pdf, layout) -> List.of(),
 			sectionTextExtractor,
 			pdf -> Set.of(),

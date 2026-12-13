@@ -12,4 +12,6 @@ public class TableResultDto {
     private int index;          // 0-based
     private int sectionOrder;
     private String tablePath;     // 저장 경로 또는 URL(없으면 빈 문자열)
+    private String imagePath;     // 표 이미지 저장 경로 (없으면 null)
+    private String caption;       // 캡션 이름 ("Table 3"), 캡션 없이 추출한 표는 null
 }
