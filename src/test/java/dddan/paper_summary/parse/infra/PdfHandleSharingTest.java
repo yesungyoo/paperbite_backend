@@ -76,7 +76,7 @@ class PdfHandleSharingTest {
 			new PdfboxTableExtractor().extract(pdf);
 
 			TextAsset text = new PdfboxTextExtractor().extract(pdf);
-			List<FigureAsset> figures = new PdfboxFigureExtractor().extract(pdf);
+			List<FigureAsset> figures = new PdfboxFigureExtractor().extract(pdf, new PdfboxLayoutExtractor().extract(pdf));
 			Set<Integer> formulaPages = new PdfboxFormulaPageDetector().detect(pdf);
 			List<PageImageAsset> pages = new PdfboxPageImageExtractor().render(pdf, Set.of(1));
 

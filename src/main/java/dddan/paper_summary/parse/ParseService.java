@@ -52,7 +52,7 @@ public class ParseService implements ParseUseCase {
 	private final SectionTextExtractor sectionTextExtractor;
 	private final FormulaPageDetector formulaPageDetector; // 수식 페이지 탐지
 	private final PageImageExtractor pageImageExtractor;   // 페이지 이미지 렌더링
-	private final LayoutExtractor layoutExtractor;         // 줄 좌표·캡션·그래픽 객체 (표·그림 잘라내기 준비)
+	private final LayoutExtractor layoutExtractor;         // 줄 좌표·캡션·그래픽 객체 (그림 위치 찾기)
 
 	@Override
 	public ParseResult parse(PaperRef ref) {
@@ -94,20 +94,20 @@ public class ParseService implements ParseUseCase {
 		try (PdfHandle pdf = pdfOpener.open(ref)) {
 			text = textExtractor.extract(pdf);
 			sections = sectionTextExtractor.extract(ref, text);
-			tables = tableExtractor.extract(pdf);
-			figures = figureExtractor.extract(pdf);
-
-			// 수식 페이지를 찾아 그 페이지만 렌더링
-			Set<Integer> formulaPageNumbers = formulaPageDetector.detect(pdf);
-			formulaPages = pageImageExtractor.render(pdf, formulaPageNumbers);
-
-			// 레이아웃 (아직 결과에 쓰지 않고, 본문 캡션 수만 기록)
+			// 레이아웃 (줄 좌표·캡션·그래픽 객체, 그림 위치를 찾는 데 사용)
 			DocumentLayout layout = layoutExtractor.extract(pdf);
 			log.info("[LAYOUT] key={} bodyEnd={} bodyCaptions: tables={}, figures={}",
 				key,
 				layout.bodyEnd().map(e -> "p" + e.pageNumber()).orElse("none"),
 				layout.bodyCaptionCount(CaptionKind.TABLE),
 				layout.bodyCaptionCount(CaptionKind.FIGURE));
+
+			tables = tableExtractor.extract(pdf);
+			figures = figureExtractor.extract(pdf, layout);
+
+			// 수식 페이지를 찾아 그 페이지만 렌더링
+			Set<Integer> formulaPageNumbers = formulaPageDetector.detect(pdf);
+			formulaPages = pageImageExtractor.render(pdf, formulaPageNumbers);
 
 			log.info("[PARSE] key={} extracted: pages={}, sections={}, tables={}, figures={}, formulaPages={}",
 				key,
@@ -226,6 +226,7 @@ public class ParseService implements ParseUseCase {
 				.pageNumber(f.getPageNumber())
 				.sectionOrder(f.getSectionOrder())
 				.imagePath(storedPath)
+				.caption(f.getCaption())
 				.build();
 		}).toList();
 	}

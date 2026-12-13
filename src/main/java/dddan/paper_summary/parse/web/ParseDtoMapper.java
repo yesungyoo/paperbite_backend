@@ -70,6 +70,7 @@ public class ParseDtoMapper {
 					.index(i)
 					.sectionOrder(f.getSectionOrder())
 					.imagePath(f.getImagePath())
+					.caption(f.getCaption())
 					.build();
 			})
 			.toList();

@@ -12,4 +12,5 @@ public class FigureResultDto {
     private int index;
     private int sectionOrder;
     private String imagePath;   // 저장 경로 또는 URL
+    private String caption;     // 캡션 이름 ("Figure 3"), 캡션 없이 추출한 그림은 null
 }
