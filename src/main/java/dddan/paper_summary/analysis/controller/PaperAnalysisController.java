@@ -3,8 +3,8 @@ package dddan.paper_summary.analysis.controller;
 import dddan.paper_summary.analysis.PaperAnalysisService;
 import dddan.paper_summary.analysis.dto.PaperAnalysisResponse;
 import dddan.paper_summary.common.error.ApiException;
-import dddan.paper_summary.parse.controller.ParseDtoMapper;
-import dddan.paper_summary.parse.controller.ParseFailureMapper;
+import dddan.paper_summary.parse.web.ParseDtoMapper;
+import dddan.paper_summary.parse.web.ParseFailureMapper;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -68,12 +68,8 @@ public class PaperAnalysisController {
 				// 파싱이 실패하면 AI 분석도 할 수 없으므로 실패로 응답
 				throw ParseFailureMapper.toApiException(result.parseResult());
 			}
-			return ResponseEntity.ok(new PaperAnalysisResponse(
-				result.analysisId(),
-				parseDtoMapper.toResponseDto(result.parseResult()),
-				result.aiResult(),
-				result.aiError()
-			));
+			return ResponseEntity.ok(PaperAnalysisResponse.of(
+				result, parseDtoMapper.toResponseDto(result.parseResult())));
 
 		} finally {
 			try {

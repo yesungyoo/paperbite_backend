@@ -4,6 +4,8 @@ import dddan.paper_summary.common.error.ApiException;
 import dddan.paper_summary.parse.domain.ParseUseCase;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.dto.ParseResponseDto;
+import dddan.paper_summary.parse.web.ParseDtoMapper;
+import dddan.paper_summary.parse.web.ParseFailureMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;

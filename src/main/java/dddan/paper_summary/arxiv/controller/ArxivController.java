@@ -4,10 +4,12 @@ import dddan.paper_summary.analysis.PaperAnalysisService;
 import dddan.paper_summary.analysis.dto.PaperAnalysisResponse;
 import dddan.paper_summary.arxiv.dto.ArxivAnalysisResponse;
 import dddan.paper_summary.arxiv.dto.ArxivPaperDto;
+import dddan.paper_summary.arxiv.service.ArxivException;
 import dddan.paper_summary.arxiv.service.ArxivService;
+import dddan.paper_summary.common.error.ApiErrorResponse;
 import dddan.paper_summary.common.error.ApiException;
-import dddan.paper_summary.parse.controller.ParseDtoMapper;
-import dddan.paper_summary.parse.controller.ParseFailureMapper;
+import dddan.paper_summary.parse.web.ParseDtoMapper;
+import dddan.paper_summary.parse.web.ParseFailureMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -63,12 +65,26 @@ public class ArxivController {
 
 		return ResponseEntity.ok(new ArxivAnalysisResponse(
 			result.paper(),
-			new PaperAnalysisResponse(
-				analysis.analysisId(),
-				parseDtoMapper.toResponseDto(analysis.parseResult()),
-				analysis.aiResult(),
-				analysis.aiError()
-			)
+			PaperAnalysisResponse.of(analysis, parseDtoMapper.toResponseDto(analysis.parseResult()))
 		));
+	}
+
+	/**
+	 * arXiv 연동 실패 → 상태 코드·에러 코드 (상세 내용은 서비스 로그에 남음)
+	 */
+	@ExceptionHandler(ArxivException.class)
+	public ResponseEntity<ApiErrorResponse> handleArxiv(ArxivException e) {
+		return switch (e.getReason()) {
+			case INVALID_URL -> error(HttpStatus.BAD_REQUEST, "INVALID_ARXIV_URL", "arXiv 논문 주소 형식이 올바르지 않습니다.");
+			case NOT_FOUND -> error(HttpStatus.NOT_FOUND, "ARXIV_NOT_FOUND", "해당 URL의 논문을 찾을 수 없습니다.");
+			case UNAVAILABLE -> error(HttpStatus.BAD_GATEWAY, "ARXIV_UNAVAILABLE", "arXiv 서버에 연결할 수 없습니다.");
+			case BAD_RESPONSE -> error(HttpStatus.BAD_GATEWAY, "ARXIV_BAD_RESPONSE", "arXiv 응답을 읽을 수 없습니다.");
+			case DOWNLOAD_FAILED -> error(HttpStatus.BAD_GATEWAY, "ARXIV_DOWNLOAD_FAILED", "arXiv에서 PDF를 받을 수 없습니다.");
+			case PDF_TOO_LARGE -> error(HttpStatus.PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE", "arXiv PDF가 허용 크기를 초과했습니다.");
+		};
+	}
+
+	private ResponseEntity<ApiErrorResponse> error(HttpStatus status, String code, String message) {
+		return ResponseEntity.status(status).body(new ApiErrorResponse(code, message));
 	}
 }

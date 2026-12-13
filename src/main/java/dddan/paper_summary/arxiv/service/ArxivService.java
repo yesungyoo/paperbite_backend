@@ -3,11 +3,15 @@ package dddan.paper_summary.arxiv.service;
 import dddan.paper_summary.analysis.PaperAnalysisService;
 import dddan.paper_summary.arxiv.config.ArxivProperties;
 import dddan.paper_summary.arxiv.dto.ArxivPaperDto;
-import dddan.paper_summary.common.error.ApiException;
+import dddan.paper_summary.arxiv.service.ArxivException.Reason;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.*;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
@@ -24,7 +28,7 @@ import java.util.List;
  * arXiv 논문 검색·업로드 서비스
  * - 검색: 제목으로 arXiv API 조회
  * - 업로드: 논문 URL → ID 추출 → 메타데이터 조회 → PDF 임시 다운로드 → 분석(파싱 + AI) → 임시 파일 삭제
- * - arXiv 연결 실패·응답 오류는 502, 잘못된 URL은 400, 논문 없음은 404로 응답한다.
+ * - 실패는 ArxivException(실패 종류)으로 던지고, HTTP 응답으로의 변환은 컨트롤러가 담당한다.
  */
 @Slf4j
 @Service
@@ -70,8 +74,7 @@ public class ArxivService {
 	 */
 	public UploadResult uploadPaperFromUrl(String url) {
 		String arxivId = ArxivIdExtractor.extract(url)
-			.orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ARXIV_URL",
-				"arXiv 논문 주소 형식이 올바르지 않습니다."));
+			.orElseThrow(() -> new ArxivException(Reason.INVALID_URL, "invalid arXiv url: " + url));
 
 		URI uri = UriComponentsBuilder
 			.fromUriString(properties.apiUrl())
@@ -82,7 +85,7 @@ public class ArxivService {
 
 		List<ArxivPaperDto> papers = parse(request(uri));
 		if (papers.isEmpty()) {
-			throw new ApiException(HttpStatus.NOT_FOUND, "ARXIV_NOT_FOUND", "해당 URL의 논문을 찾을 수 없습니다.");
+			throw new ArxivException(Reason.NOT_FOUND, "paper not found: " + arxivId);
 		}
 
 		ArxivPaperDto paper = papers.getFirst();
@@ -109,11 +112,11 @@ public class ArxivService {
 
 		} catch (PdfDownloadService.PdfTooLargeException e) {
 			log.warn("[ARXIV] PDF too large: {} ({})", paper.getPdfUrl(), e.getMessage());
-			throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE", "arXiv PDF가 허용 크기를 초과했습니다.");
+			throw new ArxivException(Reason.PDF_TOO_LARGE, e.getMessage(), e);
 
 		} catch (IOException e) {
 			log.warn("[ARXIV] PDF download failed: {}", paper.getPdfUrl(), e);
-			throw new ApiException(HttpStatus.BAD_GATEWAY, "ARXIV_DOWNLOAD_FAILED", "arXiv에서 PDF를 받을 수 없습니다.");
+			throw new ArxivException(Reason.DOWNLOAD_FAILED, e.getMessage(), e);
 
 		} finally {
 			try {
@@ -129,7 +132,7 @@ public class ArxivService {
 	 */
 	public record UploadResult(ArxivPaperDto paper, PaperAnalysisService.Result analysis) {}
 
-	/** arXiv API 호출 (연결 실패·타임아웃·오류 응답은 502) */
+	/** arXiv API 호출 (연결 실패·타임아웃·오류 응답은 UNAVAILABLE) */
 	private String request(URI uri) {
 		HttpHeaders headers = new HttpHeaders();
 		headers.setAccept(List.of(MediaType.APPLICATION_ATOM_XML));
@@ -140,17 +143,17 @@ public class ArxivService {
 			return response.getBody() != null ? response.getBody() : "";
 		} catch (RestClientException e) {
 			log.warn("[ARXIV] request failed: {}", uri, e);
-			throw new ApiException(HttpStatus.BAD_GATEWAY, "ARXIV_UNAVAILABLE", "arXiv 서버에 연결할 수 없습니다.");
+			throw new ArxivException(Reason.UNAVAILABLE, e.getMessage(), e);
 		}
 	}
 
-	/** XML 해석 (XML 자체를 읽을 수 없으면 502) */
+	/** XML 해석 (XML 자체를 읽을 수 없으면 BAD_RESPONSE) */
 	private List<ArxivPaperDto> parse(String xml) {
 		try {
 			return ArxivResponseParser.parse(xml);
 		} catch (IllegalArgumentException e) {
 			log.warn("[ARXIV] bad response: {}", e.getMessage());
-			throw new ApiException(HttpStatus.BAD_GATEWAY, "ARXIV_BAD_RESPONSE", "arXiv 응답을 읽을 수 없습니다.");
+			throw new ArxivException(Reason.BAD_RESPONSE, e.getMessage(), e);
 		}
 	}
 }

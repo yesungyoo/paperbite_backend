@@ -1,7 +1,7 @@
 package dddan.paper_summary.parse;
 
 import dddan.paper_summary.parse.domain.AssetStorage;
-import dddan.paper_summary.parse.domain.error.DomainException;
+import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.model.*;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

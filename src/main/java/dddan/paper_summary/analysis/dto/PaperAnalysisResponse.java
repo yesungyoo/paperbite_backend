@@ -1,6 +1,8 @@
 package dddan.paper_summary.analysis.dto;
 
 import dddan.paper_summary.ai.dto.AiAnalyzeResponse;
+import dddan.paper_summary.analysis.AiError;
+import dddan.paper_summary.analysis.PaperAnalysisService;
 import dddan.paper_summary.common.error.ApiErrorResponse;
 import dddan.paper_summary.parse.dto.ParseResponseDto;
 
@@ -16,4 +18,17 @@ public record PaperAnalysisResponse(
 	AiAnalyzeResponse ai,
 	ApiErrorResponse aiError
 ) {
+
+	/**
+	 * 분석 결과 → 응답 (분석 API, arXiv 업로드 API 공통)
+	 */
+	public static PaperAnalysisResponse of(PaperAnalysisService.Result result, ParseResponseDto parse) {
+		AiError error = result.aiError();
+		return new PaperAnalysisResponse(
+			result.analysisId(),
+			parse,
+			result.aiResult(),
+			error != null ? new ApiErrorResponse(error.code(), error.message()) : null
+		);
+	}
 }

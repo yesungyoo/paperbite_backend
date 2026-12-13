@@ -1,7 +1,7 @@
 package dddan.paper_summary.storage;
 
 import dddan.paper_summary.parse.domain.AssetStorage;
-import dddan.paper_summary.parse.domain.error.DomainException;
+import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.model.AssetType;
 import dddan.paper_summary.storage.service.ObjectStorageService;
 import lombok.RequiredArgsConstructor;

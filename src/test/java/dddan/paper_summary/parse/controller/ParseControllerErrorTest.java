@@ -2,6 +2,8 @@ package dddan.paper_summary.parse.controller;
 
 import dddan.paper_summary.parse.domain.ParseUseCase;
 import dddan.paper_summary.parse.domain.model.ParseResult;
+import dddan.paper_summary.parse.web.ParseDtoMapper;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
