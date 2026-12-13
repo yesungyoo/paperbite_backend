@@ -2,19 +2,22 @@ package dddan.paper_summary.parse;
 
 import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.AssetStorage;
+import dddan.paper_summary.parse.domain.SectionTextExtractor;
 import dddan.paper_summary.parse.domain.TextExtractor;
 import dddan.paper_summary.parse.domain.model.*;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 추출 단계에서 예외가 나면 종류와 관계없이 PARSE 실패(422)로 반환하는지 확인한다.
+ * 추출기 호출 중 예외는 종류와 관계없이 PARSE 실패(422)로 반환하고,
+ * 추출 이후 단계의 예외는 PARSE로 바꾸지 않는지 확인한다.
  */
 class ParseServiceExtractionFailureTest {
 
@@ -35,13 +38,21 @@ class ParseServiceExtractionFailureTest {
 		}
 	}
 
+	private static final TextExtractor EMPTY_TEXT =
+		ref -> TextAsset.builder().fullText("").pageTexts(List.of()).pageCount(1).build();
+
 	private ParseService serviceWith(AssetStorage storage, TextExtractor textExtractor) {
+		return serviceWith(storage, textExtractor, (ref, text) -> List.of());
+	}
+
+	private ParseService serviceWith(AssetStorage storage, TextExtractor textExtractor,
+		SectionTextExtractor sectionTextExtractor) {
 		return new ParseService(
 			storage,
 			textExtractor,
 			ref -> List.of(),
 			ref -> List.of(),
-			(ref, text) -> List.of(),
+			sectionTextExtractor,
 			ref -> Set.of(),
 			(ref, pages) -> List.of()
 		);
@@ -75,6 +86,19 @@ class ParseServiceExtractionFailureTest {
 
 		assertFalse(result.isSuccess());
 		assertEquals(ParseResult.FailureType.PARSE, result.getFailureType());
+		assertEquals(0, storage.storeCalls);
+	}
+
+	@Test
+	@DisplayName("추출 이후 매핑 단계의 예외는 PARSE 실패로 바꾸지 않는다 (서버 오류로 구분)")
+	void mappingErrorIsNotParseFailure() {
+		RecordingStorage storage = new RecordingStorage();
+		// 섹션 목록에 null이 섞이면 시작 페이지 매핑에서 NPE (우리 코드의 버그 상황)
+		ParseService service = serviceWith(storage, EMPTY_TEXT,
+			(ref, text) -> Arrays.asList((SectionAsset) null));
+
+		assertThrows(NullPointerException.class,
+			() -> service.parse(PaperRef.builder().storageKey("key-1").build()));
 		assertEquals(0, storage.storeCalls);
 	}
 }
