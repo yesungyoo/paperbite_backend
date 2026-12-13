@@ -16,15 +16,15 @@ public class ParseDtoMapper {
 
 	public ParseResponseDto toResponseDto(ParseResult result) {
 		if (result == null) {
-			return ParseResponseDto.builder().paperId(null).build();
+			return ParseResponseDto.builder().build();
 		}
 		return ParseResponseDto.builder()
-			.paperId(result.getPaperId() != null ? result.getPaperId().toString() : null)
 			.storageKey(result.getStorageKey())
 			.text(toTextDto(result.getText()))
 			.sections(toSectionDtos(result.getSections()))
 			.tables(toTableDtos(result.getTables()))
 			.figures(toFigureDtos(result.getFigures()))
+			.formulaPages(toFormulaPageDtos(result.getFormulaPages()))
 			.build();
 	}
 
@@ -70,6 +70,24 @@ public class ParseDtoMapper {
 					.index(i)
 					.sectionOrder(f.getSectionOrder())
 					.imagePath(f.getImagePath())
+					.build();
+			})
+			.toList();
+	}
+
+	/**
+	 * 수식 페이지는 AI 요청(formula_pages)에 보낸 순서 그대로 order를 매긴다. (1부터)
+	 * → AI 결과의 page 값(전송 순서)을 실제 페이지 번호로 바꿀 때 사용
+	 */
+	private List<FormulaPageResultDto> toFormulaPageDtos(List<PageImageAsset> pages) {
+		if (pages == null) return List.of();
+		return IntStream.range(0, pages.size())
+			.mapToObj(i -> {
+				PageImageAsset p = pages.get(i);
+				return FormulaPageResultDto.builder()
+					.order(i + 1)
+					.pageNumber(p.getPageNumber())
+					.imagePath(p.getImagePath())
 					.build();
 			})
 			.toList();
