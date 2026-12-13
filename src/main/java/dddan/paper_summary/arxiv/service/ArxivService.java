@@ -103,7 +103,6 @@ public class ArxivService {
 			PaperRef ref = PaperRef.builder()
 				.filename(paper.getArxivId().replace('/', '_') + ".pdf")
 				.localPath(tempPdf.toString())
-				.inputStreamSupplier(() -> Files.newInputStream(tempPdf))
 				.build();
 
 			// 제목은 arXiv 메타데이터를 그대로 사용

@@ -40,18 +40,6 @@ public class ParseResult {
 		return success;
 	}
 
-	public static ParseResult empty(Long paperId) {
-		return ParseResult.builder()
-			.paperId(paperId)
-			.success(true)
-			.text(null)
-			.sections(List.of())
-			.tables(List.of())
-			.figures(List.of())
-			.formulaPages(List.of())
-			.build();
-	}
-
 	/**
 	 * 성공 결과
 	 */

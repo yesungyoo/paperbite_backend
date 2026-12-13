@@ -50,9 +50,6 @@ dependencies {
     implementation 'org.apache.pdfbox:jbig2-imageio:3.0.4'
     implementation 'technology.tabula:tabula:1.0.5'
 
-    // File IO / Utils
-    implementation 'commons-io:commons-io:2.16.1'
-
     // Test
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

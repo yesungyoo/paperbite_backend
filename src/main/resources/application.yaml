@@ -27,3 +27,6 @@ paperbite:
     download-read-timeout: 60s     # PDF 다운로드
     max-pdf-size: 50MB             # 업로드 API의 multipart 제한과 같은 값
     user-agent: ${PAPERBITE_ARXIV_USER_AGENT:PaperBite/1.0}
+
+  cors:
+    allowed-origins: ${PAPERBITE_CORS_ORIGINS:http://localhost:3000}

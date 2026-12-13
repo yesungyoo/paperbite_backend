@@ -4,7 +4,6 @@ import dddan.paper_summary.parse.domain.model.FigureAsset;
 import dddan.paper_summary.parse.domain.model.TableAsset;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 /**
  * startPageMap(sectionOrder -> startPageNumber)을 이용해서
@@ -113,7 +112,7 @@ public final class SectionOrderFiller {
     }
 
     // -----------------------------
-    // 복사(불변 Asset 가정) - 너희 Builder 필드에 맞춰 조정
+	// sectionOrder만 바꾼 새 Asset 생성 (원본은 변경하지 않음)
     // -----------------------------
 
     private static TableAsset copyWithSectionOrder(TableAsset t, int sectionOrder) {
@@ -137,20 +136,5 @@ public final class SectionOrderFiller {
                 .sectionOrder(sectionOrder)
                 .imagePath(f.getImagePath())
                 .build();
-    }
-
-    // -----------------------------
-    // (선택) 디버깅 헬퍼
-    // -----------------------------
-
-    /**
-     * 디버깅용: startPageMap을 보기 좋게 출력
-     */
-    public static String debugStartPageMap(Map<Integer, Integer> startPageMap) {
-        if (startPageMap == null || startPageMap.isEmpty()) return "(empty)";
-        return startPageMap.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .map(e -> "section " + e.getKey() + " starts at page " + e.getValue())
-                .collect(Collectors.joining("\n"));
     }
 }

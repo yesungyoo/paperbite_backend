@@ -21,7 +21,7 @@ public final class AiRequestMapper {
 		String paperId,
 		String paperTitle,
 		String tableOfContents,
-		List<String> formulaPages,          // 페이지 PNG URL 리스트
+		List<String> formulaPages,          // 수식 페이지 이미지 경로(objectName) 리스트
 		List<SectionAsset> sections,        // 섹션 텍스트
 		List<TableAsset> tables,            // 표 (sectionOrder 포함)
 		List<FigureAsset> figures           // 그림 (sectionOrder 포함)

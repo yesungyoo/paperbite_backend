@@ -60,7 +60,6 @@ public class PaperAnalysisController {
 				.paperId(null)
 				.filename(file.getOriginalFilename())
 				.localPath(tempPdf.toString())
-				.inputStreamSupplier(() -> Files.newInputStream(tempPdf))
 				.build();
 
 			PaperAnalysisService.Result result = analysisService.analyze(ref, paperTitle);

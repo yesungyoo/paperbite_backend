@@ -7,7 +7,7 @@ import java.util.List;
 
 /**
  * AI 서버 POST /analyze 응답
- * - Flask formula_main.py의 응답 구조와 동일하게 맞춘다.
+ * - 필드명은 AI 서버 응답(snake_case)과 동일하게 맞춘다.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AiAnalyzeResponse(
@@ -18,7 +18,11 @@ public record AiAnalyzeResponse(
 	@JsonProperty("section_image_results") List<SectionImageResult> sectionImageResults
 ) {
 
-	/** 수식 페이지 1장에 대한 분석 결과 */
+	/**
+	 * 수식 페이지 1장에 대한 분석 결과
+	 * - page: formula_pages로 보낸 순서 (1부터, 실제 PDF 페이지 번호가 아님)
+	 *   → 실제 페이지는 파싱 응답의 formulaPages(order ↔ pageNumber)로 확인
+	 */
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	public record FormulaResult(
 		@JsonProperty("page") int page,

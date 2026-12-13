@@ -276,11 +276,4 @@ public class ParseService implements ParseUseCase {
 			log.warn("[PARSE] workDir cleanup failed: {}", dir, e);
 		}
 	}
-
-	private static String safeTail(String path) {
-		if (path == null) return "(null)";
-		int max = 60;
-		if (path.length() <= max) return path;
-		return "..." + path.substring(path.length() - max);
-	}
 }
