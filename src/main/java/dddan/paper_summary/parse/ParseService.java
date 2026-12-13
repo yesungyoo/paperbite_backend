@@ -198,21 +198,19 @@ public class ParseService implements ParseUseCase {
 		AtomicInteger seq = new AtomicInteger(1);
 
 		return tables.stream().map(t -> {
-			String localPath = t.getTablePath();
-			if (localPath == null || localPath.isBlank()) return t;
+            int index = seq.getAndIncrement();
+            String storedPath = storeOptional(t.getTablePath(), AssetType.TABLE_CSV, paperIdForStorage, index);
+            String storedImage = storeOptional(t.getImagePath(), AssetType.TABLE_PNG, paperIdForStorage, index);
 
-			byte[] bytes = readBytes(localPath);
-			int index = seq.getAndIncrement();
+            List<SubTableAsset> storedChildren = t.getSubTables().stream().map(child -> {
+                int childIndex = AssetType.subTableIndex(index, child.label());
+                return new SubTableAsset(child.label(), child.description(), child.dataRegion(), child.descriptionRegion(),
+                    storeOptional(child.tablePath(), AssetType.SUBTABLE_CSV, paperIdForStorage, childIndex),
+                    storeOptional(child.imagePath(), AssetType.SUBTABLE_PNG, paperIdForStorage, childIndex),
+                    storeOptional(child.descriptionPath(), AssetType.SUBTABLE_DESCRIPTION, paperIdForStorage, childIndex));
+            }).toList();
 
-			String storedPath = assetStorage.store(bytes, AssetType.TABLE_CSV, paperIdForStorage, index);
-
-			// 표 이미지는 CSV와 같은 번호로 저장 (table-001.csv / table-001.png)
-			String storedImage = null;
-			if (t.getImagePath() != null && !t.getImagePath().isBlank()) {
-				storedImage = assetStorage.store(readBytes(t.getImagePath()), AssetType.TABLE_PNG, paperIdForStorage, index);
-			}
-
-			return TableAsset.builder()
+            return TableAsset.builder()
 				.paperId(ref.getPaperId())
 				.pageNumber(t.getPageNumber())
 				.sectionOrder(t.getSectionOrder())
@@ -220,11 +218,16 @@ public class ParseService implements ParseUseCase {
 				.imagePath(storedImage)
 				.caption(t.getCaption())
 				.region(t.getRegion())
+                .subTables(storedChildren)
 				.build();
 		}).toList();
 	}
 
-	private List<FigureAsset> uploadFigures(PaperRef ref, String paperIdForStorage, List<FigureAsset> figures) {
+    private String storeOptional(String path, AssetType type, String key, int index) {
+        return path == null || path.isBlank() ? null : assetStorage.store(readBytes(path), type, key, index);
+    }
+
+    private List<FigureAsset> uploadFigures(PaperRef ref, String paperIdForStorage, List<FigureAsset> figures) {
 		if (figures == null || figures.isEmpty()) return List.of();
 
 		AtomicInteger seq = new AtomicInteger(1);

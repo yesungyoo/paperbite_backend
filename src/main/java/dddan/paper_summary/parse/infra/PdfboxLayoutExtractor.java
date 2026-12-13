@@ -227,6 +227,7 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 
 		private float minX, minY, maxX, maxY;
 		private boolean hasPath;
+		private final List<Box> rectangles = new ArrayList<>();
 		private final Point2D.Float current = new Point2D.Float();
 
 		GraphicsCollector(PDPage page, int pageNumber) {
@@ -243,6 +244,7 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 			minX = minY = Float.MAX_VALUE;
 			maxX = maxY = -Float.MAX_VALUE;
 			hasPath = false;
+			rectangles.clear();
 		}
 
 		private void addPoint(double x, double y) {
@@ -258,15 +260,16 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 			return new Box(left - cropLeft, cropTop - highY, right - cropLeft, cropTop - lowY);
 		}
 
-		private void recordPath() {
+		private void recordPath(boolean stroked) {
 			if (!hasPath) return;
 			Box box = toBox(minX, minY, maxX, maxY);
+			List<Box> borders = stroked ? List.copyOf(rectangles) : List.of();
 			resetPath();
 			if (box.area() >= pageArea * BACKGROUND_RATIO) return;
 
 			GraphicKind kind = (box.width() < LINE_THICKNESS || box.height() < LINE_THICKNESS)
 				? GraphicKind.LINE : GraphicKind.SHAPE;
-			graphics.add(new Graphic(pageNumber, kind, box));
+			graphics.add(new Graphic(pageNumber, kind, box, borders));
 		}
 
 		@Override
@@ -275,6 +278,22 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 			addPoint(p1.getX(), p1.getY());
 			addPoint(p2.getX(), p2.getY());
 			addPoint(p3.getX(), p3.getY());
+            // Only actual axis-aligned rectangle operators, never infer edges from a bounding box.
+            Point2D[] pts = {p0, p1, p2, p3};
+            boolean axisAligned = true;
+            for (int i = 0; i < 4; i++) {
+                Point2D a = pts[i], b = pts[(i + 1) % 4];
+                if (Math.abs(a.getX() - b.getX()) > 0.05 && Math.abs(a.getY() - b.getY()) > 0.05)
+                    axisAligned = false;
+            }
+            if (axisAligned) {
+                float l = Float.MAX_VALUE, r = -Float.MAX_VALUE, lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+                for (Point2D point : pts) {
+                    l = Math.min(l, (float) point.getX()); r = Math.max(r, (float) point.getX());
+                    lo = Math.min(lo, (float) point.getY()); hi = Math.max(hi, (float) point.getY());
+                }
+                if (r > l && hi > lo) rectangles.add(toBox(l, lo, r, hi));
+            }
 		}
 
 		@Override
@@ -334,17 +353,17 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 
 		@Override
 		public void strokePath() {
-			recordPath();
+			recordPath(true);
 		}
 
 		@Override
 		public void fillPath(int windingRule) {
-			recordPath();
+			recordPath(false);
 		}
 
 		@Override
 		public void fillAndStrokePath(int windingRule) {
-			recordPath();
+			recordPath(true);
 		}
 
 		@Override

@@ -72,6 +72,16 @@ public final class TableRegionFinder {
 
 	/** 표 영역. 문서의 주된 쪽에서 먼저 찾고, 없으면 반대쪽에서 찾는다. */
 	public static Optional<Box> find(PageLayout page, Caption caption, Side preferred) {
+        return findDetailed(page, caption, preferred).map(CompositeRegion::region);
+    }
+
+    public static Optional<CompositeRegion> findDetailed(PageLayout page, Caption caption, Side preferred) {
+        Optional<Box> simple = findSimple(page, caption, preferred);
+        if (simple.isPresent()) return simple.map(b -> new CompositeRegion(b, List.of()));
+        return findComposite(page, caption);
+    }
+
+    private static Optional<Box> findSimple(PageLayout page, Caption caption, Side preferred) {
 		CaptionScene first = preferred == Side.ABOVE ? CaptionScene.above(page, caption) : CaptionScene.below(page, caption);
 		CaptionScene second = preferred == Side.ABOVE ? CaptionScene.below(page, caption) : CaptionScene.above(page, caption);
 		for (CaptionScene scene : List.of(first, second)) {
@@ -117,8 +127,219 @@ public final class TableRegionFinder {
 			log.debug("[TABLE-FALLBACK-RESULT] caption={} direction={} gap={} region={}", caption.name(), scene.direction(), scene.cap.top() - seed.bottom(), result);
 			return Optional.of(result);
 		}
-		return Optional.empty();
-	}
+        for (CaptionScene scene : List.of(first, second)) {
+            Optional<Box> recovered = recoverRepeatedRectangles(page, caption, scene);
+            if (recovered.isPresent()) return recovered;
+        }
+        return Optional.empty();
+    }
+
+    /** Sub-table data bounds are separate from the explanatory text bounds. */
+    public record SubTableRegion(String label, Box dataRegion, Box descriptionRegion, String description) {}
+    public record CompositeRegion(Box region, List<SubTableRegion> subTables) {
+        public CompositeRegion { subTables = List.copyOf(subTables); }
+    }
+
+    // V1-4b: conservative fallback for lettered, caption-below multi-panel tables.
+    // No global relaxation of BODY_LINE_BETWEEN or changes to normal LINE/SHAPE handling.
+    private static final java.util.regex.Pattern SUB_LABEL = java.util.regex.Pattern.compile("^\\s*\\(([a-z])\\)\\s*.+");
+    public static Optional<CompositeRegion> findComposite(PageLayout page, Caption caption) {
+        CaptionScene scene = CaptionScene.above(page, caption);
+        List<Box> available = rules(scene);
+        List<TextLine> labels = page.lines().stream().filter(t -> t.box().top() >= scene.ceiling
+            && t.box().bottom() <= scene.cap.top() && scene.cap.top() - t.box().top() <= 300
+            && t.box().horizontalOverlap(scene.cap) > 0 && SUB_LABEL.matcher(t.text()).matches())
+            .sorted(Comparator.comparing(t -> SUB_LABEL.matcher(t.text()).replaceFirst("$1"))).toList();
+        log.debug("[TABLE-COMPOSITE-START] caption={} ceiling={} cap={} rules={} labels={}", caption.name(), scene.ceiling, scene.cap, available.size(), labels);
+        for (TextLine t : page.lines()) {
+            if (t.box().top() >= scene.ceiling && t.box().bottom() <= scene.cap.top()) log.debug("[TABLE-COMPOSITE-LINE] caption={} line={}", caption.name(), t);
+        }
+        for (Box r : available) log.debug("[TABLE-COMPOSITE-RULE] caption={} rule={}", caption.name(), r);
+        if (labels.size() < 2) return compositeReject(caption, "INSUFFICIENT_LABELS");
+        List<SubTableRegion> panels = new ArrayList<>();
+        for (int i = 0; i < labels.size(); i++) {
+            TextLine label = labels.get(i);
+            var matcher = SUB_LABEL.matcher(label.text()); matcher.find();
+            String id = matcher.group(1);
+            if (id.charAt(0) != 'a' + i) return compositeReject(caption, "LABEL_SEQUENCE_" + id);
+            Box lb = label.box();
+            float left = lb.x0() - 4;
+            float limit = page.width();
+            float previousBand = scene.ceiling;
+            for (TextLine other : labels) {
+                Box ob = other.box();
+                if (Math.abs(ob.top() - lb.top()) <= 4 && ob.x0() > lb.x0()) limit = Math.min(limit, ob.x0() - 1);
+                if (ob.top() < lb.top() - 4) previousBand = Math.max(previousBand, ob.bottom());
+            }
+            final float rightLimit = limit, lowerBound = previousBand;
+            List<Box> candidates = available.stream().filter(r -> Math.abs(r.x0() - lb.x0()) <= 10
+                && r.x1() <= rightLimit && r.bottom() <= lb.top() && lb.top() - r.bottom() <= FALLBACK_SEED_GAP
+                && r.top() >= lowerBound).sorted(Comparator.comparingDouble(Box::top).reversed()).toList();
+            log.debug("[TABLE-COMPOSITE-PANEL] caption={} label={} bounds={} rightLimit={} lowerBound={} candidates={}", caption.name(), id, lb, rightLimit, lowerBound, candidates);
+            if (candidates.size() < 2) return compositeReject(caption, "INSUFFICIENT_RULES_" + id);
+            Box last = candidates.getFirst(), core = last;
+            int count = 1;
+            for (Box r : candidates.subList(1, candidates.size())) {
+                if (last.top() - r.bottom() > 35 || Math.abs(r.x0() - last.x0()) > 3 || Math.abs(r.x1() - last.x1()) > 3) continue;
+                if (r.top() >= last.top() - 1) continue;
+                core = core.union(r); last = r; count++;
+            }
+            if (count < 2) return compositeReject(caption, "RULE_CHAIN_" + id);
+            float right = Math.min(rightLimit, Math.max(core.x1(), lb.x1()) + 4);
+            float top = core.top() - ROW_GAP;
+            Box envelope = new Box(left, Math.max(lowerBound, top), right, lb.top());
+            List<Box> cells = scene.lines.stream().filter(envelope::contains).toList();
+            List<List<Box>> rows = groupRows(cells);
+            log.debug("[TABLE-COMPOSITE-ROWS] caption={} label={} envelope={} rows={}", caption.name(), id, envelope, rows);
+            boolean separateCells = rows.stream().filter(r -> r.size() >= 2).count() >= 2
+                && rows.stream().anyMatch(r -> rows.stream().anyMatch(a -> a != r && alignedCells(r, a) >= 2));
+            boolean mergedRows = !separateCells && hasMergedNumericRows(page, rows, core);
+            if (!separateCells && !mergedRows) return compositeReject(caption, "INSUFFICIENT_ROW_STRUCTURE_" + id);
+            if (mergedRows) log.debug("[TABLE-COMPOSITE-MERGED-ROWS] caption={} label={}", caption.name(), id);
+            Box data = cells.stream().reduce(core, Box::union);
+            data = new Box(Math.max(0, data.x0() - PADDING), Math.max(lowerBound, data.top() - PADDING),
+                Math.min(rightLimit, data.x1() + PADDING), Math.min(lb.top(), data.bottom() + PADDING));
+            Box desc = lb;
+            StringBuilder description = new StringBuilder(label.text());
+            for (TextLine t : page.lines().stream().sorted(Comparator.comparingDouble(t -> t.box().top())).toList()) {
+                Box b = t.box();
+                if (b.top() < lb.top() - 1 || b.bottom() > scene.cap.top() || b.x0() < left || b.x1() > right) continue;
+                if (t == label || SUB_LABEL.matcher(t.text()).matches()) continue;
+                if (b.top() > desc.bottom() + 5 || b.bottom() <= desc.top()) continue;
+                // A new horizontal rule starts another panel, not a description continuation.
+                Box current = desc;
+                if (available.stream().anyMatch(r -> r.top() >= current.bottom() && r.bottom() <= b.top() && r.horizontalOverlap(current) > 0)) continue;
+                desc = desc.union(b); description.append(' ').append(t.text());
+            }
+            panels.add(new SubTableRegion(id, data, desc, description.toString()));
+        }
+        Box merged = panels.stream().map(p -> p.dataRegion().union(p.descriptionRegion())).reduce(Box::union).orElseThrow();
+        if (scene.cap.top() - merged.bottom() > SEED_GAP || merged.top() < scene.ceiling) return compositeReject(caption, "GROUP_BOUNDARY_" + merged);
+        // Require distinct panels, no other main caption and no unexplained text in the group.
+        for (int i = 0; i < panels.size(); i++) for (int j = i + 1; j < panels.size(); j++) {
+            if (panels.get(i).dataRegion().intersects(panels.get(j).dataRegion())) return compositeReject(caption, "OVERLAPPING_PANELS");
+        }
+        if (scene.otherCaptions.stream().anyMatch(merged::intersects)) return compositeReject(caption, "OTHER_CAPTION");
+        for (Box b : scene.lines) {
+            if (!merged.intersects(b)) continue;
+            if (panels.stream().noneMatch(p -> p.dataRegion().union(p.descriptionRegion()).contains(b))) return compositeReject(caption, "UNOWNED_TEXT_" + b);
+        }
+        Box result = new Box(Math.max(0, merged.x0() - PADDING), Math.max(scene.ceiling, merged.top() - PADDING),
+            Math.min(page.width(), merged.x1() + PADDING), Math.min(scene.cap.top(), merged.bottom() + PADDING));
+        log.debug("[TABLE-COMPOSITE-RECOVERY] caption={} panels={} region={}", caption.name(), panels.size(), result);
+        for (SubTableRegion p : panels) log.debug("[TABLE-SUBTABLE] caption={} label={} data={} description={}", caption.name(), p.label(), p.dataRegion(), p.descriptionRegion());
+        return Optional.of(new CompositeRegion(result, panels));
+    }
+
+
+    // PDFBox may emit several cells as one TextLine. Only use this alternative
+    // inside an independently ruled, labelled composite panel.
+    private static final java.util.regex.Pattern NUMERIC_TAIL =
+        java.util.regex.Pattern.compile("(?:^|\\s)[+-]?\\d+(?:\\.\\d+)?(?:\\s+[+-]?\\d+(?:\\.\\d+)?)+\\s*$");
+
+    static boolean hasMergedNumericRows(PageLayout page, List<List<Box>> rows, Box core) {
+        Box previous = null;
+        int previousCount = 0;
+        for (List<Box> row : rows) {
+            if (row.size() != 1) { previous = null; continue; }
+            Box b = row.getFirst();
+            TextLine line = page.lines().stream().filter(t -> t.box().equals(b)).findFirst().orElse(null);
+            if (line == null || b.width() < core.width() * 0.5f
+                || b.x0() < core.x0() - PADDING || b.x1() > core.x1() + PADDING) {
+                previous = null; continue;
+            }
+            var m = NUMERIC_TAIL.matcher(line.text());
+            if (!m.find()) { previous = null; continue; }
+            int count = m.group().trim().split("\\s+").length;
+            if (previous != null && count == previousCount
+                && Math.abs(previous.x1() - b.x1()) <= COLUMN_ALIGNMENT
+                && b.top() - previous.top() >= ROW_Y_TOLERANCE
+                && b.top() - previous.bottom() <= ROW_GAP) return true;
+            previous = b;
+            previousCount = count;
+        }
+        return false;
+    }
+
+    private static Optional<CompositeRegion> compositeReject(Caption caption, String reason) {
+        log.debug("[TABLE-COMPOSITE-REJECT] caption={} reason={}", caption.name(), reason);
+        return Optional.empty();
+    }
+
+    // V1-4a: isolated fallback for repeated, actually stroked rectangular groups.
+    private static Optional<Box> recoverRepeatedRectangles(PageLayout page, Caption caption, CaptionScene scene) {
+        List<Box> rects = page.graphics().stream().flatMap(g -> g.strokedRectangles().stream())
+            .map(scene::toPage).distinct().filter(b -> b.width() >= MIN_RULE_WIDTH && b.height() >= 8
+                && b.top() >= scene.ceiling && b.bottom() <= scene.cap.top()
+                && b.horizontalOverlap(scene.cap) > 0
+                && b.x0() >= scene.column()[0] && b.x1() <= scene.column()[1])
+            .sorted(Comparator.comparingDouble(Box::bottom).reversed()).toList();
+        for (Box seed : rects) {
+            if (scene.cap.top() - seed.bottom() > FALLBACK_SEED_GAP) continue;
+            List<Box> cluster = new ArrayList<>();
+            cluster.add(seed);
+            Box last = seed;
+            for (Box b : rects) {
+                if (b.bottom() > last.top() + 0.5f) continue;
+                if (last.top() - b.bottom() > 2 * ROW_GAP) break;
+                if (Math.abs(b.x0() - seed.x0()) > RULE_EDGE_TOLERANCE
+                    || Math.abs(b.x1() - seed.x1()) > RULE_EDGE_TOLERANCE
+                    || Math.abs(b.height() - seed.height()) > Math.max(3, seed.height() * 0.2f)) continue;
+                cluster.add(b); last = b;
+            }
+            if (cluster.size() < 3) continue;
+            Box core = cluster.stream().reduce(Box::union).orElseThrow();
+            float left = Math.max(scene.column()[0], core.x0() - ROW_GAP);
+            float right = Math.min(scene.column()[1], core.x1() + PADDING);
+            Box envelope = new Box(left, Math.max(scene.ceiling, core.top() - FALLBACK_SEED_GAP),
+                right, Math.min(scene.cap.top(), core.bottom() + FALLBACK_SEED_GAP));
+            float bodyWidth = bodyLineWidth(scene);
+            List<List<Box>> rows = groupRows(scene.lines.stream().filter(b ->
+                b.horizontalOverlap(core) > 0 || (b.x0() >= left && b.x1() <= core.x0()))
+                .filter(b -> b.bottom() >= envelope.top() && b.top() <= envelope.bottom()).toList());
+            List<List<Box>> anchors = rows.stream().filter(r -> rowBox(r).bottom() >= core.top()
+                && rowBox(r).top() <= core.bottom() && r.size() >= 2 && safeRow(r, envelope, bodyWidth)).toList();
+            if (anchors.size() < 3) continue;
+            if (rows.stream().filter(r -> { Box b = rowBox(r); return b.top() >= core.top() && b.bottom() <= core.bottom(); })
+                .anyMatch(r -> !safeRow(r, envelope, bodyWidth))) continue;
+            boolean supported = cluster.stream().allMatch(b -> anchors.stream().filter(r -> {
+                Box rb = rowBox(r); return (rb.top() + rb.bottom()) / 2 >= b.top() - 2
+                    && (rb.top() + rb.bottom()) / 2 <= b.bottom() + 2;
+            }).filter(r -> anchors.stream().anyMatch(a -> a != r && alignedCells(r, a) >= 2)).count() >= 2);
+            if (!supported) continue;
+            float top = core.top(), bottom = core.bottom();
+            // Grow over nearby aligned rows in both directions, including short terminal rows.
+            for (boolean towardCaption : new boolean[] {true, false}) {
+                List<List<Box>> ordered = towardCaption ? rows : rows.reversed();
+                float cursor = towardCaption ? bottom : top;
+                int singles = 0;
+                for (List<Box> row : ordered) {
+                    Box b = rowBox(row);
+                    if (towardCaption ? b.bottom() <= cursor : b.top() >= cursor) continue;
+                    if (towardCaption ? b.top() > cursor + ROW_GAP : b.bottom() < cursor - ROW_GAP) break;
+                    if (!envelope.contains(b) || !safeRow(row, envelope, bodyWidth)) break;
+                    int matches = anchors.stream().mapToInt(a -> alignedCells(row, a)).max().orElse(0);
+                    if (matches < Math.min(2, row.size())) break;
+                    if (row.size() == 1 && ++singles > 3) break;
+                    if (row.size() >= 2) singles = 0;
+                    cursor = towardCaption ? Math.max(cursor, b.bottom()) : Math.min(cursor, b.top());
+                }
+                if (towardCaption) bottom = cursor; else top = cursor;
+            }
+            Box result = new Box(left, Math.max(scene.ceiling, top - PADDING), right,
+                Math.min(scene.cap.top(), bottom + PADDING));
+            if (scene.otherCaptions.stream().anyMatch(result::intersects)) continue;
+            // Reject another table caption closer to the repeated geometry.
+            if (page.captions().stream().filter(c -> !c.equals(caption) && c.kind() == CaptionKind.TABLE)
+                .anyMatch(c -> scene.toPage(c.box()).horizontalOverlap(core) > 0
+                    && scene.toPage(c.box()).distanceTo(core) < scene.cap.distanceTo(core))) continue;
+            Box actual = scene.toPage(result);
+            log.debug("[TABLE-RECTANGLE-RECOVERY] caption={} direction={} groups={} region={}",
+                caption.name(), scene.direction(), cluster.size(), actual);
+            return Optional.of(actual);
+        }
+        return Optional.empty();
+    }
 
 	/** A reverse-direction candidate must not steal a rival's strict preferred seed. */
 	private static boolean claimedOnPreferredSide(PageLayout page, Caption caption, Side preferred,

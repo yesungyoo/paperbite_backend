@@ -327,4 +327,72 @@ class TableRegionFinderTest {
 		Caption cap = caption(148, "1");
 		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
 	}
+
+    private void repeatedGroups(boolean metadata, boolean aligned) {
+        for (int i = 0; i < 3; i++) {
+            int y = 100 + i * 40;
+            Box b = new Box(100, y, 300, y + 30);
+            graphics.add(new Graphic(1, GraphicKind.SHAPE, b, metadata ? List.of(b) : List.of()));
+            for (int j = 0; j < 2; j++) {
+                int offset = aligned ? 0 : (i * 2 + j) * 10;
+                line(110 + offset, y + 4 + j * 11, 130 + offset);
+                line(220 + offset, y + 4 + j * 11, 240 + offset);
+            }
+        }
+    }
+    @Test void repeatedStrokedRectanglesRecoverTerminalRows() {
+        repeatedGroups(true, true);
+        line(110, 90, 130); line(220, 90, 240);
+        line(110, 213, 130); line(220, 213, 240);
+        line(110, 224, 130);
+        Caption cap = caption(245, "1");
+        Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+        assertEquals(87, region.top(), 0.5);
+        assertEquals(233, region.bottom(), 0.5);
+    }
+    @Test void arbitraryShapeBoundingBoxesAreNotRectangles() {
+        repeatedGroups(false, true);
+        assertTrue(TableRegionFinder.find(page(), caption(245, "1"), TableRegionFinder.Side.ABOVE).isEmpty());
+    }
+    @Test void repeatedRectanglesWithoutAlignedRowsAreRejected() {
+        repeatedGroups(true, false);
+        assertTrue(TableRegionFinder.find(page(), caption(245, "1"), TableRegionFinder.Side.ABOVE).isEmpty());
+    }
+    @Test void existingRuleSearchTakesPriority() {
+        repeatedGroups(true, true);
+        rule(100, 235, 300);
+        Caption cap = caption(245, "1");
+        Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+        assertTrue(region.top() > 210);
+    }
+
+    private Caption compositeFixture(boolean unrelatedText) {
+        for (int i = 0; i < 2; i++) {
+            float x = 70 + i * 230;
+            rule(x + 2, 110, x + 195); rule(x + 2, 135, x + 195);
+            for (int y : new int[]{100, 120, 145}) {
+                line(x + 5, y, x + 45); line(x + 85, y, x + 105);
+            }
+            lines.add(new TextLine(1, "(" + (char)('a' + i) + ") Description", new Box(x, 160, x + 195, 166)));
+            lines.add(new TextLine(1, "continued description", new Box(x, 169, x + 195, 175)));
+        }
+        if (unrelatedText) line(70, 153, 495);
+        return caption(185, "2");
+    }
+    @Test void compositeRegionsPreserveDistinctPanels() {
+        Caption cap = compositeFixture(false);
+        var result = TableRegionFinder.findComposite(page(), cap).orElseThrow();
+        assertEquals(2, result.subTables().size());
+        assertTrue(result.region().contains(result.subTables().get(0).descriptionRegion()));
+        assertTrue(!result.subTables().get(0).dataRegion().intersects(result.subTables().get(1).dataRegion()));
+    }
+    @Test void compositeRejectsUnrelatedText() {
+        Caption cap = compositeFixture(true);
+        assertTrue(TableRegionFinder.findComposite(page(), cap).isEmpty());
+    }
+    @Test void compositeRejectsMissingLabels() {
+        Caption cap = compositeFixture(false);
+        lines.removeIf(t -> t.text().startsWith("(b)"));
+        assertTrue(TableRegionFinder.findComposite(page(), cap).isEmpty());
+    }
 }

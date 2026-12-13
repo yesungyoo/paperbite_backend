@@ -1,3 +1,4 @@
+
 package dddan.paper_summary.storage;
 
 import dddan.paper_summary.parse.domain.AssetStorage;
@@ -31,10 +32,17 @@ class AssetStorageContractTest {
 		AssetStorage gcs = new GcsAssetStorageAdapter(mock(ObjectStorageService.class));
 
 		for (AssetType type : AssetType.values()) {
-			String expected = type.objectPath("key-1", 3);
+			int index = switch (type) {
+				case SUBTABLE_CSV,
+					 SUBTABLE_PNG,
+					 SUBTABLE_DESCRIPTION -> 301;
+				default -> 3;
+			};
 
-			assertEquals(expected, local.store(BYTES, type, "key-1", 3));
-			assertEquals(expected, gcs.store(BYTES, type, "key-1", 3));
+			String expected = type.objectPath("key-1", index);
+
+			assertEquals(expected, local.store(BYTES, type, "key-1", index));
+			assertEquals(expected, gcs.store(BYTES, type, "key-1", index));
 		}
 	}
 
@@ -64,6 +72,7 @@ class AssetStorageContractTest {
 	@DisplayName("local 어댑터의 deleteAll은 해당 키의 자산만 지운다")
 	void localDeleteAllRemovesOnlyThatKey() {
 		AssetStorage local = new LocalAssetStorageAdapter(tempDir.toString());
+
 		local.store(BYTES, AssetType.FIGURE_PNG, "key-1", 1);
 		local.store(BYTES, AssetType.TABLE_CSV, "key-1", 1);
 		local.store(BYTES, AssetType.FIGURE_PNG, "key-2", 1);

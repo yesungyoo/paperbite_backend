@@ -58,6 +58,7 @@ public class ParseDtoMapper {
 					.tablePath(t.getTablePath() != null ? t.getTablePath() : "")
 					.imagePath(t.getImagePath())
 					.caption(t.getCaption())
+                    .subTables(t.getSubTables().stream().map(c -> new SubTableResultDto(c.label(), c.description(), c.tablePath(), c.imagePath(), c.descriptionPath())).toList())
 					.build();
 			})
 			.toList();

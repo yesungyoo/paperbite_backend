@@ -180,4 +180,24 @@ class PdfboxLayoutExtractorTest {
 		assertEquals(List.of("Table 1", "Table 2"), selected.get(1).stream().map(Caption::name).toList());
 		assertEquals(List.of("Table 3", "Table 4", "Figure 1"), selected.get(2).stream().map(Caption::name).toList());
 	}
+
+    @Test
+    void recordsOnlyStrokedRectangleSubpaths() throws IOException {
+        Path path = tempDir.resolve("rectangle-paths.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(); doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.addRect(72, 600, 150, 30); cs.stroke();
+                cs.addRect(72, 500, 150, 30); cs.fill();
+                cs.moveTo(72, 400); cs.lineTo(222, 400); cs.stroke();
+            }
+            doc.save(path.toFile());
+        }
+        List<Graphic> graphics = extract(path).pages().get(0).graphics();
+        assertEquals(3, graphics.size());
+        assertEquals(GraphicKind.SHAPE, graphics.get(0).kind());
+        assertEquals(List.of(graphics.get(0).box()), graphics.get(0).strokedRectangles());
+        assertTrue(graphics.get(1).strokedRectangles().isEmpty());
+        assertTrue(graphics.get(2).strokedRectangles().isEmpty());
+    }
 }
