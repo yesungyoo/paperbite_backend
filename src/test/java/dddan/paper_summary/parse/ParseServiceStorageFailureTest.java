@@ -2,6 +2,7 @@ package dddan.paper_summary.parse;
 
 import dddan.paper_summary.parse.domain.AssetStorage;
 import dddan.paper_summary.common.error.DomainException;
+import dddan.paper_summary.parse.domain.layout.DocumentLayout;
 import dddan.paper_summary.parse.domain.model.*;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -50,7 +51,8 @@ class ParseServiceStorageFailureTest {
 			pdf -> figures,              // 그림
 			(ref, text) -> List.of(),    // 섹션 없음
 			pdf -> Set.of(),             // 수식 페이지 없음
-			(pdf, pages) -> List.of()
+			(pdf, pages) -> List.of(),
+			pdf -> DocumentLayout.empty()
 		);
 	}
 

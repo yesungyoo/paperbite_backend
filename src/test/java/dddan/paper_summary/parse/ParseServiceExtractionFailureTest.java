@@ -4,6 +4,7 @@ import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.AssetStorage;
 import dddan.paper_summary.parse.domain.SectionTextExtractor;
 import dddan.paper_summary.parse.domain.TextExtractor;
+import dddan.paper_summary.parse.domain.layout.DocumentLayout;
 import dddan.paper_summary.parse.domain.model.*;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,7 +56,8 @@ class ParseServiceExtractionFailureTest {
 			pdf -> List.of(),
 			sectionTextExtractor,
 			pdf -> Set.of(),
-			(pdf, pages) -> List.of()
+			(pdf, pages) -> List.of(),
+			pdf -> DocumentLayout.empty()
 		);
 	}
 
