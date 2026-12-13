@@ -227,6 +227,7 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 
 		private float minX, minY, maxX, maxY;
 		private boolean hasPath;
+		private final List<Box> rectangles = new ArrayList<>();   // 현재 경로의 사각형들
 		private final Point2D.Float current = new Point2D.Float();
 
 		GraphicsCollector(PDPage page, int pageNumber) {
@@ -243,6 +244,7 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 			minX = minY = Float.MAX_VALUE;
 			maxX = maxY = -Float.MAX_VALUE;
 			hasPath = false;
+			rectangles.clear();
 		}
 
 		private void addPoint(double x, double y) {
@@ -258,15 +260,27 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 			return new Box(left - cropLeft, cropTop - highY, right - cropLeft, cropTop - lowY);
 		}
 
-		private void recordPath() {
+		/** 네 변이 모두 가로 또는 세로인 사각형인지 */
+		private static boolean isAxisAligned(Point2D[] corners) {
+			for (int i = 0; i < 4; i++) {
+				Point2D a = corners[i];
+				Point2D b = corners[(i + 1) % 4];
+				if (Math.abs(a.getX() - b.getX()) > 0.05 && Math.abs(a.getY() - b.getY()) > 0.05) return false;
+			}
+			return true;
+		}
+
+		/** 그린 경로 하나를 그래픽으로 기록. 선으로 그린(stroke) 경로만 사각형 테두리를 남긴다. */
+		private void recordPath(boolean stroked) {
 			if (!hasPath) return;
 			Box box = toBox(minX, minY, maxX, maxY);
+			List<Box> borders = stroked ? List.copyOf(rectangles) : List.of();
 			resetPath();
 			if (box.area() >= pageArea * BACKGROUND_RATIO) return;
 
 			GraphicKind kind = (box.width() < LINE_THICKNESS || box.height() < LINE_THICKNESS)
 				? GraphicKind.LINE : GraphicKind.SHAPE;
-			graphics.add(new Graphic(pageNumber, kind, box));
+			graphics.add(new Graphic(pageNumber, kind, box, borders));
 		}
 
 		@Override
@@ -275,6 +289,18 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 			addPoint(p1.getX(), p1.getY());
 			addPoint(p2.getX(), p2.getY());
 			addPoint(p3.getX(), p3.getY());
+			// 실제 사각형 연산(re)만 기록한다. 경계 상자에서 테두리를 추측하지 않는다.
+			Point2D[] corners = {p0, p1, p2, p3};
+			if (isAxisAligned(corners)) {
+				float left = Float.MAX_VALUE, right = -Float.MAX_VALUE, low = Float.MAX_VALUE, high = -Float.MAX_VALUE;
+				for (Point2D point : corners) {
+					left = Math.min(left, (float) point.getX());
+					right = Math.max(right, (float) point.getX());
+					low = Math.min(low, (float) point.getY());
+					high = Math.max(high, (float) point.getY());
+				}
+				if (right > left && high > low) rectangles.add(toBox(left, low, right, high));
+			}
 		}
 
 		@Override
@@ -334,17 +360,17 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 
 		@Override
 		public void strokePath() {
-			recordPath();
+			recordPath(true);
 		}
 
 		@Override
 		public void fillPath(int windingRule) {
-			recordPath();
+			recordPath(false);
 		}
 
 		@Override
 		public void fillAndStrokePath(int windingRule) {
-			recordPath();
+			recordPath(true);
 		}
 
 		@Override

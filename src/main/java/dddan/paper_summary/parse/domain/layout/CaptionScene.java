@@ -75,6 +75,11 @@ final class CaptionScene {
 		return new CaptionScene(page.width(), h, lines, graphics, others, flip(block, h), ceiling, true);
 	}
 
+	/** 캡션 아래쪽을 찾는 장면인지 (페이지를 뒤집은 장면) */
+	boolean isBelow() {
+		return flipped;
+	}
+
 	/** 찾은 영역을 원래 페이지 좌표로 */
 	Box toPage(Box b) {
 		return flipped ? flip(b, height) : b;

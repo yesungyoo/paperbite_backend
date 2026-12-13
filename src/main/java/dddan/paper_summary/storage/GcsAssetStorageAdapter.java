@@ -23,22 +23,15 @@ public class GcsAssetStorageAdapter implements AssetStorage {
 
 	@Override
 	public String store(byte[] bytes, AssetType type, String paperKey, int index) throws DomainException {
-		if (bytes == null || bytes.length == 0) {
-			throw new DomainException("AssetStorage.store(): bytes is empty");
-		}
-		if (type == null || paperKey == null || paperKey.isBlank()) {
-			throw new DomainException("AssetStorage.store(): type or paperKey is missing");
-		}
+		validate(bytes, type, paperKey);
+		return upload(bytes, type, type.objectPath(paperKey, index));
+	}
 
-		String objectName = type.objectPath(paperKey, index);
-
-		try {
-			objectStorageService.upload(objectName, bytes, type.contentType());
-			return objectName;
-		} catch (Exception e) {
-			// DomainException으로 감싸서 도메인 계층으로 전달
-			throw new DomainException("GCS upload failed: " + e.getMessage(), e);
-		}
+	@Override
+	public String storeSubTable(byte[] bytes, AssetType type, String paperKey, int tableIndex, String label)
+		throws DomainException {
+		validate(bytes, type, paperKey);
+		return upload(bytes, type, type.subTablePath(paperKey, tableIndex, label));
 	}
 
 	@Override
@@ -49,6 +42,25 @@ public class GcsAssetStorageAdapter implements AssetStorage {
 			objectStorageService.deleteByPrefix(AssetType.keyPrefix(paperKey));
 		} catch (Exception e) {
 			throw new DomainException("GCS delete failed: " + e.getMessage(), e);
+		}
+	}
+
+	private String upload(byte[] bytes, AssetType type, String objectName) {
+		try {
+			objectStorageService.upload(objectName, bytes, type.contentType());
+			return objectName;
+		} catch (Exception e) {
+			// DomainException으로 감싸서 도메인 계층으로 전달
+			throw new DomainException("GCS upload failed: " + e.getMessage(), e);
+		}
+	}
+
+	private static void validate(byte[] bytes, AssetType type, String paperKey) {
+		if (bytes == null || bytes.length == 0) {
+			throw new DomainException("AssetStorage.store(): bytes is empty");
+		}
+		if (type == null || paperKey == null || paperKey.isBlank()) {
+			throw new DomainException("AssetStorage.store(): type or paperKey is missing");
 		}
 	}
 }

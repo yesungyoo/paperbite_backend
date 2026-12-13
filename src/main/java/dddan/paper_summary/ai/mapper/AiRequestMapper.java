@@ -37,7 +37,9 @@ public final class AiRequestMapper {
 			formulaPages != null ? formulaPages : Collections.emptyList();
 
 		// 1) 섹션별 tables, figures 매핑
+		// CSV 없이 이미지만 있는 표는 AI 요청에서 제외 (AI는 CSV만 받음)
 		Map<Integer, List<String>> tablesBySection = safeTables.stream()
+			.filter(t -> t.getTablePath() != null && !t.getTablePath().isBlank())
 			.collect(Collectors.groupingBy(
 				TableAsset::getSectionOrder,
 				Collectors.mapping(TableAsset::getTablePath, Collectors.toList())

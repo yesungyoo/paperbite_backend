@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -198,19 +199,13 @@ public class ParseService implements ParseUseCase {
 		AtomicInteger seq = new AtomicInteger(1);
 
 		return tables.stream().map(t -> {
-			String localPath = t.getTablePath();
-			if (localPath == null || localPath.isBlank()) return t;
-
-			byte[] bytes = readBytes(localPath);
+			// CSV와 이미지는 같은 번호로 저장 (table-001.csv / table-001.png), 둘 중 없는 것은 null
 			int index = seq.getAndIncrement();
-
-			String storedPath = assetStorage.store(bytes, AssetType.TABLE_CSV, paperIdForStorage, index);
-
-			// 표 이미지는 CSV와 같은 번호로 저장 (table-001.csv / table-001.png)
-			String storedImage = null;
-			if (t.getImagePath() != null && !t.getImagePath().isBlank()) {
-				storedImage = assetStorage.store(readBytes(t.getImagePath()), AssetType.TABLE_PNG, paperIdForStorage, index);
-			}
+			String storedPath = storeIfPresent(t.getTablePath(), path -> assetStorage.store(readBytes(path), AssetType.TABLE_CSV, paperIdForStorage, index));
+			String storedImage = storeIfPresent(t.getImagePath(), path -> assetStorage.store(readBytes(path), AssetType.TABLE_PNG, paperIdForStorage, index));
+			List<SubTableAsset> storedSubTables = t.getSubTables().stream()
+				.map(child -> uploadSubTable(paperIdForStorage, index, child))
+				.toList();
 
 			return TableAsset.builder()
 				.paperId(ref.getPaperId())
@@ -220,8 +215,23 @@ public class ParseService implements ParseUseCase {
 				.imagePath(storedImage)
 				.caption(t.getCaption())
 				.region(t.getRegion())
+				.subTables(storedSubTables)
 				.build();
 		}).toList();
+	}
+
+	/** 하위표 자산은 부모 표 번호 폴더 아래 라벨 폴더에 저장 (table-001/subtable-a/...) */
+	private SubTableAsset uploadSubTable(String paperIdForStorage, int tableIndex, SubTableAsset child) {
+		String label = child.label();
+		return new SubTableAsset(label, child.description(), child.dataRegion(), child.descriptionRegion(),
+			storeIfPresent(child.tablePath(), path -> assetStorage.storeSubTable(readBytes(path), AssetType.SUBTABLE_CSV, paperIdForStorage, tableIndex, label)),
+			storeIfPresent(child.imagePath(), path -> assetStorage.storeSubTable(readBytes(path), AssetType.SUBTABLE_PNG, paperIdForStorage, tableIndex, label)),
+			storeIfPresent(child.descriptionPath(), path -> assetStorage.storeSubTable(readBytes(path), AssetType.SUBTABLE_DESCRIPTION, paperIdForStorage, tableIndex, label)));
+	}
+
+	/** 로컬 경로가 있을 때만 저장하고 objectName을 돌려준다. 없으면 null */
+	private static String storeIfPresent(String localPath, UnaryOperator<String> store) {
+		return localPath == null || localPath.isBlank() ? null : store.apply(localPath);
 	}
 
 	private List<FigureAsset> uploadFigures(PaperRef ref, String paperIdForStorage, List<FigureAsset> figures) {

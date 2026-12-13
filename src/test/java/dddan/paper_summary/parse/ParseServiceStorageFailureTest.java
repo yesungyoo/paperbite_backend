@@ -37,6 +37,13 @@ class ParseServiceStorageFailureTest {
 		}
 
 		@Override
+		public String storeSubTable(byte[] bytes, AssetType type, String paperKey, int tableIndex, String label) {
+			storeCalls++;
+			if (storeCalls == failOn) throw new DomainException("storage down");
+			return type.subTablePath(paperKey, tableIndex, label);
+		}
+
+		@Override
 		public void deleteAll(String paperKey) {
 			deletedKeys.add(paperKey);
 		}

@@ -31,11 +31,29 @@ class AssetStorageContractTest {
 		AssetStorage gcs = new GcsAssetStorageAdapter(mock(ObjectStorageService.class));
 
 		for (AssetType type : AssetType.values()) {
-			String expected = type.objectPath("key-1", 3);
+			if (type.isSubTable()) {
+				String expected = type.subTablePath("key-1", 3, "a");
 
-			assertEquals(expected, local.store(BYTES, type, "key-1", 3));
-			assertEquals(expected, gcs.store(BYTES, type, "key-1", 3));
+				assertEquals(expected, local.storeSubTable(BYTES, type, "key-1", 3, "a"));
+				assertEquals(expected, gcs.storeSubTable(BYTES, type, "key-1", 3, "a"));
+			} else {
+				String expected = type.objectPath("key-1", 3);
+
+				assertEquals(expected, local.store(BYTES, type, "key-1", 3));
+				assertEquals(expected, gcs.store(BYTES, type, "key-1", 3));
+			}
 		}
+	}
+
+	@Test
+	@DisplayName("local 어댑터는 하위표 objectName 위치에 파일을 쓴다")
+	void localWritesSubTableAtObjectName() throws Exception {
+		AssetStorage local = new LocalAssetStorageAdapter(tempDir.toString());
+
+		String objectName = local.storeSubTable(BYTES, AssetType.SUBTABLE_CSV, "key-1", 2, "b");
+
+		assertEquals("papers/key-1/tables/table-002/subtable-b/table.csv", objectName);
+		assertArrayEquals(BYTES, Files.readAllBytes(tempDir.resolve(objectName)));
 	}
 
 	@Test
@@ -64,6 +82,7 @@ class AssetStorageContractTest {
 	@DisplayName("local 어댑터의 deleteAll은 해당 키의 자산만 지운다")
 	void localDeleteAllRemovesOnlyThatKey() {
 		AssetStorage local = new LocalAssetStorageAdapter(tempDir.toString());
+
 		local.store(BYTES, AssetType.FIGURE_PNG, "key-1", 1);
 		local.store(BYTES, AssetType.TABLE_CSV, "key-1", 1);
 		local.store(BYTES, AssetType.FIGURE_PNG, "key-2", 1);

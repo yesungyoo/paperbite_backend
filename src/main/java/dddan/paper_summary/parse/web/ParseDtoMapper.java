@@ -58,6 +58,7 @@ public class ParseDtoMapper {
 					.tablePath(t.getTablePath() != null ? t.getTablePath() : "")
 					.imagePath(t.getImagePath())
 					.caption(t.getCaption())
+					.subTables(t.getSubTables().stream().map(ParseDtoMapper::toSubTableDto).toList())
 					.build();
 			})
 			.toList();
@@ -94,5 +95,9 @@ public class ParseDtoMapper {
 					.build();
 			})
 			.toList();
+	}
+
+	private static SubTableResultDto toSubTableDto(SubTableAsset s) {
+		return new SubTableResultDto(s.label(), s.description(), s.tablePath(), s.imagePath(), s.descriptionPath());
 	}
 }
