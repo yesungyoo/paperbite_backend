@@ -16,5 +16,6 @@ public class FigureAsset {
     private int pageNumber;
     private final int sectionOrder;   // 섹션 번호 (1,2,3…)
     private final String imagePath;   // 이미지 저장 경로
+    private final String caption;     // 캡션 이름 ("Figure 3"), 캡션 없이 추출한 그림은 null
 }
 

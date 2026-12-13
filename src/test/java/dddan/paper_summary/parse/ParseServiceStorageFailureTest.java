@@ -48,7 +48,7 @@ class ParseServiceStorageFailureTest {
 			FakePdfHandle::new,          // PDF 열기 (가짜)
 			pdf -> TextAsset.builder().fullText("").pageTexts(List.of()).pageCount(1).build(),
 			pdf -> List.of(),            // 표 없음
-			pdf -> figures,              // 그림
+			(pdf, layout) -> figures,    // 그림
 			(ref, text) -> List.of(),    // 섹션 없음
 			pdf -> Set.of(),             // 수식 페이지 없음
 			(pdf, pages) -> List.of(),

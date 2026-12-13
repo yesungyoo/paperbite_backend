@@ -135,6 +135,7 @@ public final class SectionOrderFiller {
                 .pageNumber(f.getPageNumber())
                 .sectionOrder(sectionOrder)
                 .imagePath(f.getImagePath())
+                .caption(f.getCaption())
                 .build();
     }
 }
