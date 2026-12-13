@@ -29,6 +29,7 @@ import java.util.stream.Stream;
  * policy:
  * - ParseService는 저장소 구현(GCS 등)을 몰라야 한다.
  * - 업로드는 AssetStorage(store)가 담당하고, 반환값은 objectName(papers/{key}/...)이다.
+ * - 추출 중 예외는 종류와 관계없이 PARSE 실패로 반환한다. (손상·특이한 PDF에서 라이브러리가 던지는 런타임 예외 포함)
  * - 업로드 도중 실패하면 같은 키로 저장된 자산을 모두 지우고 STORAGE 실패로 반환한다.
  * - 추출 중간 파일은 요청별 작업 폴더에 쓰고, 업로드가 끝나면 삭제한다.
  * - AI 분석 등 후속 흐름은 상위 서비스(PaperAnalysisService)가 조율한다.
@@ -71,7 +72,7 @@ public class ParseService implements ParseUseCase {
 	}
 
 	private ParseResult doParse(PaperRef ref) {
-		// 1~3) 추출과 섹션 매핑 (실패하면 PARSE 실패)
+		// 1~3) 추출과 섹션 매핑 (어떤 예외든 PARSE 실패)
 		TextAsset text;
 		List<SectionAsset> sections;
 		List<TableAsset> mappedTables;
@@ -122,6 +123,10 @@ public class ParseService implements ParseUseCase {
 		} catch (DomainException e) {
 			log.error("[PARSE] paperId={} failed: {}", ref.getPaperId(), e.getMessage(), e);
 			return ParseResult.error(ref.getPaperId(), e.getMessage());
+		} catch (RuntimeException e) {
+			// PDFBox·Tabula가 손상되거나 특이한 PDF에서 던지는 예외 (NPE, IllegalArgumentException 등)
+			log.error("[PARSE] paperId={} unexpected extraction error", ref.getPaperId(), e);
+			return ParseResult.error(ref.getPaperId(), "EXTRACTION_FAILED: " + e.getClass().getSimpleName());
 		}
 
 		// 4) 업로드 (실패하면 이 키로 저장된 자산을 전부 지우고 STORAGE 실패)
