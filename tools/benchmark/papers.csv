@@ -1,0 +1,25 @@
+arxiv_id,name,split,note
+1706.03762,Attention,dev,기준 4편
+1512.03385,ResNet,dev,기준 4편
+1810.04805,BERT,dev,기준 4편
+2005.14165,GPT-3,dev,기준 4편
+1505.04597,U-Net,dev,
+1703.06870,Mask R-CNN,dev,Figure 3 영역 오류(사람 확인)
+2010.11929,ViT,dev,
+2006.11239,DDPM,dev,Figure 6 영역 오류(사람 확인)
+1804.02767,YOLOv3,dev,
+1409.1556,VGG,test,
+1502.03167,BatchNorm,test,
+1608.06993,DenseNet,test,
+1704.04861,MobileNets,test,
+1905.11946,EfficientNet,test,
+1910.10683,T5,test,
+2302.13971,LLaMA,test,
+1312.6114,VAE,test,
+1406.2661,GAN,test,
+1607.06450,LayerNorm,test,
+1506.02640,YOLO,test,
+2203.02155,InstructGPT,test,
+1301.3781,word2vec,test,
+1412.6980,Adam,test,
+2103.00020,CLIP,test,
