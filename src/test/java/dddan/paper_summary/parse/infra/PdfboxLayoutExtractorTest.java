@@ -181,23 +181,32 @@ class PdfboxLayoutExtractorTest {
 		assertEquals(List.of("Table 3", "Table 4", "Figure 1"), selected.get(2).stream().map(Caption::name).toList());
 	}
 
-    @Test
-    void recordsOnlyStrokedRectangleSubpaths() throws IOException {
-        Path path = tempDir.resolve("rectangle-paths.pdf");
-        try (PDDocument doc = new PDDocument()) {
-            PDPage page = new PDPage(); doc.addPage(page);
-            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
-                cs.addRect(72, 600, 150, 30); cs.stroke();
-                cs.addRect(72, 500, 150, 30); cs.fill();
-                cs.moveTo(72, 400); cs.lineTo(222, 400); cs.stroke();
-            }
-            doc.save(path.toFile());
-        }
-        List<Graphic> graphics = extract(path).pages().get(0).graphics();
-        assertEquals(3, graphics.size());
-        assertEquals(GraphicKind.SHAPE, graphics.get(0).kind());
-        assertEquals(List.of(graphics.get(0).box()), graphics.get(0).strokedRectangles());
-        assertTrue(graphics.get(1).strokedRectangles().isEmpty());
-        assertTrue(graphics.get(2).strokedRectangles().isEmpty());
-    }
+	@Test
+	@DisplayName("선으로 그린 사각형만 테두리 사각형으로 기록하고, 채운 사각형과 선은 기록하지 않는다")
+	void recordsOnlyStrokedRectangleSubpaths() throws IOException {
+		Path path = tempDir.resolve("rectangle-paths.pdf");
+		try (PDDocument doc = new PDDocument()) {
+			PDPage page = new PDPage();
+			doc.addPage(page);
+			try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+				cs.addRect(72, 600, 150, 30);   // 선으로 그린 사각형
+				cs.stroke();
+				cs.addRect(72, 500, 150, 30);   // 채운 사각형
+				cs.fill();
+				cs.moveTo(72, 400);             // 선
+				cs.lineTo(222, 400);
+				cs.stroke();
+			}
+			doc.save(path.toFile());
+		}
+
+		List<Graphic> graphics = extract(path).pages().get(0).graphics();
+
+		assertEquals(3, graphics.size());
+		Graphic strokedRect = graphics.get(0);
+		assertEquals(GraphicKind.SHAPE, strokedRect.kind());
+		assertEquals(List.of(strokedRect.box()), strokedRect.strokedRectangles());
+		assertTrue(graphics.get(1).strokedRectangles().isEmpty());
+		assertTrue(graphics.get(2).strokedRectangles().isEmpty());
+	}
 }

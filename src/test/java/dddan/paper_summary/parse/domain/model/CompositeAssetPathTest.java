@@ -1,14 +1,35 @@
 package dddan.paper_summary.parse.domain.model;
+
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 하위표 자산 저장 경로: 부모 표 번호 폴더 아래 하위표 라벨 폴더
+ */
 class CompositeAssetPathTest {
-    @Test void childPathsKeepParentAndLabel() {
-        int i = AssetType.subTableIndex(2, "a");
-        assertEquals("papers/key/tables/table-002/subtable-a/table.csv", AssetType.SUBTABLE_CSV.objectPath("key", i));
-        assertEquals("papers/key/tables/table-002/subtable-a/table.png", AssetType.SUBTABLE_PNG.objectPath("key", i));
-        assertEquals("papers/key/tables/table-002/subtable-a/description.txt", AssetType.SUBTABLE_DESCRIPTION.objectPath("key", i));
-        assertEquals("papers/key/tables/table-002.csv", AssetType.TABLE_CSV.objectPath("key", 2));
-        assertNotEquals(i, AssetType.subTableIndex(2, "b"));
-        assertThrows(IllegalArgumentException.class, () -> AssetType.subTableIndex(2, "../a"));
-    }
+
+	@Test
+	@DisplayName("하위표 CSV·이미지·설명은 부모 표 번호와 라벨 폴더 아래에 저장된다")
+	void childPathsKeepParentAndLabel() {
+		int index = AssetType.subTableIndex(2, "a");
+
+		assertEquals("papers/key/tables/table-002/subtable-a/table.csv", AssetType.SUBTABLE_CSV.objectPath("key", index));
+		assertEquals("papers/key/tables/table-002/subtable-a/table.png", AssetType.SUBTABLE_PNG.objectPath("key", index));
+		assertEquals("papers/key/tables/table-002/subtable-a/description.txt", AssetType.SUBTABLE_DESCRIPTION.objectPath("key", index));
+	}
+
+	@Test
+	@DisplayName("일반 표 경로는 하위표 추가 전과 같다")
+	void parentPathUnchanged() {
+		assertEquals("papers/key/tables/table-002.csv", AssetType.TABLE_CSV.objectPath("key", 2));
+	}
+
+	@Test
+	@DisplayName("라벨이 다르면 번호가 다르고, 경로 조작이 가능한 라벨은 거부한다")
+	void rejectsInvalidLabel() {
+		assertNotEquals(AssetType.subTableIndex(2, "a"), AssetType.subTableIndex(2, "b"));
+		assertThrows(IllegalArgumentException.class, () -> AssetType.subTableIndex(2, "../a"));
+	}
 }

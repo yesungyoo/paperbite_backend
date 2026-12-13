@@ -129,270 +129,432 @@ class TableRegionFinderTest {
 		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
 	}
 
+	// ---------------------------------------------------------------
+	// 확장 탐색: 캡션과 가로선 사이가 SEED_GAP(30pt)보다 먼 표
+	// ---------------------------------------------------------------
+
 	@Test
+	@DisplayName("확장 탐색: 캡션에서 30pt보다 멀리 있는 표도 가로선 두 개와 사이 글자가 있으면 찾는다 (캡션이 표 아래)")
 	void fallbackRecoversAboveCaption() {
 		rule(100, 100, 500);
 		line(110, 112, 200);
 		rule(100, 130, 500);
-		Caption cap = caption(180, "1");
+		Caption cap = caption(180, "1");   // 아래 가로선과 50pt
+
 		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+
 		assertEquals(97, region.top(), 0.5);
 		assertEquals(133, region.bottom(), 0.5);
 	}
 
 	@Test
+	@DisplayName("확장 탐색: 캡션이 표 위에 있는 경우도 같은 규칙으로 찾는다")
 	void fallbackRecoversBelowCaption() {
-		Caption cap = caption(60, "1");
+		Caption cap = caption(60, "1");    // 위 가로선과 44pt
 		rule(100, 110, 500);
 		line(110, 120, 200);
 		rule(100, 140, 500);
+
 		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.BELOW).orElseThrow();
+
 		assertEquals(107, region.top(), 0.5);
 		assertEquals(143, region.bottom(), 0.5);
 	}
 
 	@Test
+	@DisplayName("확장 탐색: 표와 캡션 사이에 본문 줄이 있으면 찾지 않는다")
 	void fallbackRejectsBodyBetween() {
 		rule(100, 100, 500);
 		line(110, 112, 200);
 		rule(100, 130, 500);
 		bodyLines(140, 3);
 		Caption cap = caption(180, "1");
+
 		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
 	}
 
 	@Test
+	@DisplayName("확장 탐색: 가로선 하나만으로는 표로 보지 않는다")
 	void fallbackRejectsSingleRule() {
 		rule(100, 130, 500);
 		Caption cap = caption(180, "1");
+
 		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
 	}
 
 	@Test
+	@DisplayName("확장 탐색: 캡션에서 80pt보다 먼 가로선은 쓰지 않는다")
 	void fallbackRejectsBeyondLimit() {
 		rule(100, 70, 500);
 		line(110, 80, 200);
-		rule(100, 90, 500);
+		rule(100, 90, 500);                // 캡션과 90pt
 		Caption cap = caption(180, "1");
+
 		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
 	}
 
 	@Test
+	@DisplayName("반대쪽 30pt 안에 표가 있으면 확장 탐색보다 그쪽을 먼저 쓴다")
 	void strictOppositeSideWinsBeforeFallback() {
-		rule(100, 100, 500);
+		rule(100, 100, 500);               // 위쪽 표 (캡션과 50pt)
 		line(110, 112, 200);
 		rule(100, 130, 500);
 		Caption cap = caption(180, "1");
-		rule(100, 195, 500);
+		rule(100, 195, 500);               // 아래쪽 표 (캡션과 9pt)
 		line(110, 205, 200);
 		rule(100, 220, 500);
+
 		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+
 		assertEquals(192, region.top(), 0.5);
 	}
 
+	// ---------------------------------------------------------------
+	// 캡션 쪽으로 행 늘리기: 마지막 가로선 뒤에 이어지는 데이터 행
+	// ---------------------------------------------------------------
+
+	/** 머리글 행 (두 칸) */
+	private void headerRow(float top) {
+		line(110, top, 190);
+		line(300, top, 340);
+	}
+
 	@Test
+	@DisplayName("마지막 가로선 뒤에도 칸이 맞는 행이 이어지면 캡션 쪽으로 영역을 늘린다")
 	void expandsAlignedRowsTowardCaption() {
-		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
-		line(110, 132, 185); line(300, 132, 340);
-		line(110, 142, 180); line(302, 142, 340);
+		rule(100, 100, 500);
+		headerRow(110);
+		rule(100, 125, 500);
+		line(110, 132, 185);
+		line(300, 132, 340);
+		line(110, 142, 180);
+		line(302, 142, 340);
 		Caption cap = caption(170, "1");
+
 		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+
 		assertEquals(151, region.bottom(), 0.5);
 	}
 
 	@Test
+	@DisplayName("캡션이 표 위에 있을 때도 같은 방식으로 캡션 쪽 행을 넣는다")
 	void expandsFlippedRowsTowardCaption() {
 		Caption cap = caption(60, "1");
-		line(110, 76, 185); line(300, 76, 340);
-		rule(100, 90, 500); line(110, 98, 190); line(300, 98, 340); rule(100, 112, 500);
+		line(110, 76, 185);
+		line(300, 76, 340);
+		rule(100, 90, 500);
+		headerRow(98);
+		rule(100, 112, 500);
+
 		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.BELOW).orElseThrow();
+
 		assertEquals(73, region.top(), 0.5);
 	}
 
 	@Test
+	@DisplayName("행 늘리기는 본문 줄에서 멈춘다")
 	void expansionStopsAtBody() {
-		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
-		bodyLines(132, 1); line(110, 142, 185); line(300, 142, 340);
+		rule(100, 100, 500);
+		headerRow(110);
+		rule(100, 125, 500);
+		bodyLines(132, 1);
+		line(110, 142, 185);
+		line(300, 142, 340);
 		Caption cap = caption(170, "1");
+
 		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+
 		assertEquals(128, region.bottom(), 0.5);
 	}
 
 	@Test
+	@DisplayName("한 칸짜리 그룹 제목은 다음 데이터 행이 있을 때만 넣는다")
 	void expansionBridgesGroupHeadingOnlyWithData() {
-		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
-		line(110, 132, 195); line(110, 142, 185); line(300, 142, 340);
+		rule(100, 100, 500);
+		headerRow(110);
+		rule(100, 125, 500);
+		line(110, 132, 195);               // 그룹 제목
+		line(110, 142, 185);               // 데이터 행
+		line(300, 142, 340);
 		Caption cap = caption(170, "1");
+
 		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+
 		assertEquals(151, region.bottom(), 0.5);
 	}
 
 	@Test
+	@DisplayName("뒤에 데이터 행이 없는 그룹 제목은 넣지 않는다")
 	void expansionRejectsUnconfirmedHeading() {
-		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
+		rule(100, 100, 500);
+		headerRow(110);
+		rule(100, 125, 500);
 		line(110, 132, 195);
 		Caption cap = caption(170, "1");
+
 		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+
 		assertEquals(128, region.bottom(), 0.5);
 	}
 
 	@Test
+	@DisplayName("확장 탐색으로 찾은 영역도 캡션 쪽 행을 늘린다")
 	void expandsFallbackRegion() {
-		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
-		line(110, 132, 185); line(300, 132, 340);
+		rule(100, 100, 500);
+		headerRow(110);
+		rule(100, 125, 500);
+		line(110, 132, 185);
+		line(300, 132, 340);
 		Caption cap = caption(180, "1");
+
 		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+
 		assertEquals(141, region.bottom(), 0.5);
 	}
 
 	@Test
+	@DisplayName("칸 위치가 맞지 않는 행은 넣지 않는다")
 	void expansionRejectsMisalignedCells() {
-		rule(100, 100, 500); line(110, 110, 190); line(300, 110, 340); rule(100, 125, 500);
-		line(150, 132, 230); line(380, 132, 450);
+		rule(100, 100, 500);
+		headerRow(110);
+		rule(100, 125, 500);
+		line(150, 132, 230);
+		line(380, 132, 450);
 		Caption cap = caption(170, "1");
+
 		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+
 		assertEquals(128, region.bottom(), 0.5);
 	}
 
-	private Caption narrowCaption(float x0, float y, float x1, String label) {
-		Box b = new Box(x0, y, x1, y + 6);
-		Caption c = new Caption(1, CaptionKind.TABLE, label, b);
-		captions.add(c); lines.add(new TextLine(1, "Table " + label, b));
+	// ---------------------------------------------------------------
+	// 나란히 놓인 두 표
+	// ---------------------------------------------------------------
+
+	/** 페이지 너비보다 좁은 표 캡션 */
+	private Caption narrowCaption(float x0, float top, float x1, String label) {
+		Box box = new Box(x0, top, x1, top + 6);
+		Caption c = new Caption(1, CaptionKind.TABLE, label, box);
+		captions.add(c);
+		lines.add(new TextLine(1, "Table " + label, box));
 		return c;
 	}
 
 	@Test
+	@DisplayName("나란한 두 표(캡션이 표 위): 글자 줄이 이어져도 각 표가 옆 표 영역을 넘지 않는다")
 	void lateralFencePreventsTextBridgeBelow() {
 		Caption left = narrowCaption(110, 70, 315, "1");
 		Caption right = narrowCaption(342, 92, 500, "2");
-		for (float y : new float[]{83, 110, 160, 190, 260}) rule(108, y, 344);
-		for (float y : new float[]{142, 168, 211, 241}) rule(343, y, 504);
-		line(110, 120, 200); line(300, 120, 337);
-		line(342, 100, 500); line(350, 180, 490);
-		Box a = TableRegionFinder.find(page(), left, TableRegionFinder.Side.BELOW).orElseThrow();
-		Box b = TableRegionFinder.find(page(), right, TableRegionFinder.Side.BELOW).orElseThrow();
-		assertEquals(344, a.x1(), 0.5);
-		assertEquals(343, b.x0(), 0.5);
+		for (float y : new float[] {83, 110, 160, 190, 260}) rule(108, y, 344);   // 왼쪽 표
+		for (float y : new float[] {142, 168, 211, 241}) rule(343, y, 504);       // 오른쪽 표
+		line(110, 120, 200);
+		line(300, 120, 337);
+		line(342, 100, 500);
+		line(350, 180, 490);
+
+		Box leftRegion = TableRegionFinder.find(page(), left, TableRegionFinder.Side.BELOW).orElseThrow();
+		Box rightRegion = TableRegionFinder.find(page(), right, TableRegionFinder.Side.BELOW).orElseThrow();
+
+		assertEquals(344, leftRegion.x1(), 0.5);
+		assertEquals(343, rightRegion.x0(), 0.5);
 	}
 
 	@Test
+	@DisplayName("나란한 두 표(캡션이 표 아래): 왼쪽 표가 오른쪽 표 글자까지 넓어지지 않는다")
 	void lateralFencePreventsTextBridgeAbove() {
-		rule(100, 100, 300); rule(100, 150, 300);
-		rule(299, 110, 500); rule(299, 140, 500);
-		line(110, 120, 190); line(299, 125, 490);
+		rule(100, 100, 300);
+		rule(100, 150, 300);
+		rule(299, 110, 500);
+		rule(299, 140, 500);
+		line(110, 120, 190);
+		line(299, 125, 490);
 		Caption left = narrowCaption(110, 160, 275, "1");
 		narrowCaption(315, 160, 490, "2");
-		Box a = TableRegionFinder.find(page(), left, TableRegionFinder.Side.ABOVE).orElseThrow();
-		assertEquals(300, a.x1(), 0.5);
+
+		Box region = TableRegionFinder.find(page(), left, TableRegionFinder.Side.ABOVE).orElseThrow();
+
+		assertEquals(300, region.x1(), 0.5);
 	}
 
 	@Test
+	@DisplayName("옆에 다른 표 캡션이 없으면 경계를 두지 않는다")
 	void noFenceWithoutRivalCaption() {
-		rule(100, 100, 300); rule(100, 150, 300);
-		rule(299, 110, 500); rule(299, 140, 500);
-		line(110, 120, 190); line(299, 125, 490);
+		rule(100, 100, 300);
+		rule(100, 150, 300);
+		rule(299, 110, 500);
+		rule(299, 140, 500);
+		line(110, 120, 190);
+		line(299, 125, 490);
 		Caption left = narrowCaption(110, 160, 275, "1");
-		Box a = TableRegionFinder.find(page(), left, TableRegionFinder.Side.ABOVE).orElseThrow();
-		assertEquals(493, a.x1(), 0.5);
+
+		Box region = TableRegionFinder.find(page(), left, TableRegionFinder.Side.ABOVE).orElseThrow();
+
+		assertEquals(493, region.x1(), 0.5);
 	}
 
 	@Test
+	@DisplayName("반대쪽 탐색이 다음 표의 가로선을 가져가지 않는다")
 	void reverseSearchDoesNotStealNextTablesRule() {
 		Caption first = caption(150, "1");
 		rule(100, 170, 500);
-		line(110, 177, 190); line(300, 177, 340);
-		line(110, 187, 190); line(300, 187, 340);
+		headerRow(177);
+		headerRow(187);
 		Caption second = caption(198, "2");
+
 		assertTrue(TableRegionFinder.find(page(), first, TableRegionFinder.Side.ABOVE).isEmpty());
 		Box region = TableRegionFinder.find(page(), second, TableRegionFinder.Side.ABOVE).orElseThrow();
 		assertEquals(196, region.bottom(), 0.5);
 	}
 
+	// ---------------------------------------------------------------
+	// 가로선 하나 + 칸이 맞는 행들
+	// ---------------------------------------------------------------
+
 	@Test
+	@DisplayName("가로선이 하나뿐이어도 그 아래 칸이 맞는 행이 두 줄 이상 이어지면 표로 본다")
 	void singleRuleFallbackRecoversAlignedRows() {
 		rule(100, 100, 500);
-		line(110, 107, 190); line(300, 107, 340);
-		line(110, 117, 190); line(300, 117, 340);
-		line(110, 127, 190); line(300, 127, 340);
+		headerRow(107);
+		headerRow(117);
+		headerRow(127);
 		Caption cap = caption(148, "1");
+
 		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+
 		assertEquals(136, region.bottom(), 0.5);
 	}
 
 	@Test
+	@DisplayName("가로선 하나 아래 행들의 칸이 맞지 않으면 표로 보지 않는다")
 	void singleRuleFallbackRejectsUnalignedRows() {
 		rule(100, 100, 500);
-		line(110, 107, 190); line(300, 107, 340);
-		line(200, 117, 240); line(400, 117, 450);
+		headerRow(107);
+		line(200, 117, 240);
+		line(400, 117, 450);
 		Caption cap = caption(148, "1");
+
 		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
 	}
 
-    private void repeatedGroups(boolean metadata, boolean aligned) {
-        for (int i = 0; i < 3; i++) {
-            int y = 100 + i * 40;
-            Box b = new Box(100, y, 300, y + 30);
-            graphics.add(new Graphic(1, GraphicKind.SHAPE, b, metadata ? List.of(b) : List.of()));
-            for (int j = 0; j < 2; j++) {
-                int offset = aligned ? 0 : (i * 2 + j) * 10;
-                line(110 + offset, y + 4 + j * 11, 130 + offset);
-                line(220 + offset, y + 4 + j * 11, 240 + offset);
-            }
-        }
-    }
-    @Test void repeatedStrokedRectanglesRecoverTerminalRows() {
-        repeatedGroups(true, true);
-        line(110, 90, 130); line(220, 90, 240);
-        line(110, 213, 130); line(220, 213, 240);
-        line(110, 224, 130);
-        Caption cap = caption(245, "1");
-        Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
-        assertEquals(87, region.top(), 0.5);
-        assertEquals(233, region.bottom(), 0.5);
-    }
-    @Test void arbitraryShapeBoundingBoxesAreNotRectangles() {
-        repeatedGroups(false, true);
-        assertTrue(TableRegionFinder.find(page(), caption(245, "1"), TableRegionFinder.Side.ABOVE).isEmpty());
-    }
-    @Test void repeatedRectanglesWithoutAlignedRowsAreRejected() {
-        repeatedGroups(true, false);
-        assertTrue(TableRegionFinder.find(page(), caption(245, "1"), TableRegionFinder.Side.ABOVE).isEmpty());
-    }
-    @Test void existingRuleSearchTakesPriority() {
-        repeatedGroups(true, true);
-        rule(100, 235, 300);
-        Caption cap = caption(245, "1");
-        Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
-        assertTrue(region.top() > 210);
-    }
+	// ---------------------------------------------------------------
+	// 테두리 사각형이 반복되는 표 (가로선 대신 칸마다 사각형)
+	// ---------------------------------------------------------------
 
-    private Caption compositeFixture(boolean unrelatedText) {
-        for (int i = 0; i < 2; i++) {
-            float x = 70 + i * 230;
-            rule(x + 2, 110, x + 195); rule(x + 2, 135, x + 195);
-            for (int y : new int[]{100, 120, 145}) {
-                line(x + 5, y, x + 45); line(x + 85, y, x + 105);
-            }
-            lines.add(new TextLine(1, "(" + (char)('a' + i) + ") Description", new Box(x, 160, x + 195, 166)));
-            lines.add(new TextLine(1, "continued description", new Box(x, 169, x + 195, 175)));
-        }
-        if (unrelatedText) line(70, 153, 495);
-        return caption(185, "2");
-    }
-    @Test void compositeRegionsPreserveDistinctPanels() {
-        Caption cap = compositeFixture(false);
-        var result = TableRegionFinder.findComposite(page(), cap).orElseThrow();
-        assertEquals(2, result.subTables().size());
-        assertTrue(result.region().contains(result.subTables().get(0).descriptionRegion()));
-        assertTrue(!result.subTables().get(0).dataRegion().intersects(result.subTables().get(1).dataRegion()));
-    }
-    @Test void compositeRejectsUnrelatedText() {
-        Caption cap = compositeFixture(true);
-        assertTrue(TableRegionFinder.findComposite(page(), cap).isEmpty());
-    }
-    @Test void compositeRejectsMissingLabels() {
-        Caption cap = compositeFixture(false);
-        lines.removeIf(t -> t.text().startsWith("(b)"));
-        assertTrue(TableRegionFinder.findComposite(page(), cap).isEmpty());
-    }
+	/**
+	 * 30pt 높이 사각형 3개를 40pt 간격으로 두고, 각 사각형 안에 두 칸짜리 행 2개를 넣는다.
+	 * @param stroked 실제로 선을 그린 사각형인지 (아니면 도형의 외곽 상자만 있음)
+	 * @param aligned 행마다 칸 위치가 같은지
+	 */
+	private void repeatedGroups(boolean stroked, boolean aligned) {
+		for (int i = 0; i < 3; i++) {
+			int y = 100 + i * 40;
+			Box box = new Box(100, y, 300, y + 30);
+			graphics.add(new Graphic(1, GraphicKind.SHAPE, box, stroked ? List.of(box) : List.of()));
+			for (int j = 0; j < 2; j++) {
+				int offset = aligned ? 0 : (i * 2 + j) * 10;
+				line(110 + offset, y + 4 + j * 11, 130 + offset);
+				line(220 + offset, y + 4 + j * 11, 240 + offset);
+			}
+		}
+	}
+
+	@Test
+	@DisplayName("선으로 그린 사각형이 반복되고 칸이 맞으면 표로 보고, 앞뒤에 붙은 행까지 넣는다")
+	void repeatedStrokedRectanglesRecoverTerminalRows() {
+		repeatedGroups(true, true);
+		line(110, 90, 130);                // 사각형 위 머리글 행
+		line(220, 90, 240);
+		line(110, 213, 130);               // 사각형 아래 행
+		line(220, 213, 240);
+		line(110, 224, 130);
+		Caption cap = caption(245, "1");
+
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+
+		assertEquals(87, region.top(), 0.5);
+		assertEquals(233, region.bottom(), 0.5);
+	}
+
+	@Test
+	@DisplayName("선이 아닌 도형의 외곽 상자는 사각형 테두리로 보지 않는다")
+	void arbitraryShapeBoundingBoxesAreNotRectangles() {
+		repeatedGroups(false, true);
+		Caption cap = caption(245, "1");
+
+		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
+	}
+
+	@Test
+	@DisplayName("사각형이 반복돼도 칸이 맞는 행이 없으면 표로 보지 않는다")
+	void repeatedRectanglesWithoutAlignedRowsAreRejected() {
+		repeatedGroups(true, false);
+		Caption cap = caption(245, "1");
+
+		assertTrue(TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).isEmpty());
+	}
+
+	@Test
+	@DisplayName("캡션 가까이에 가로선이 있으면 사각형 탐색보다 기존 가로선 탐색을 쓴다")
+	void existingRuleSearchTakesPriority() {
+		repeatedGroups(true, true);
+		rule(100, 235, 300);
+		Caption cap = caption(245, "1");
+
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+
+		assertTrue(region.top() > 210);
+	}
+
+	// ---------------------------------------------------------------
+	// 하위표 묶음: (a), (b) 라벨이 붙은 작은 표 여러 개 + 캡션 하나
+	// ---------------------------------------------------------------
+
+	/**
+	 * 나란한 하위표 두 개(가로선 2개, 행 3개, 아래에 "(a) 설명" 두 줄)와 그 아래 Table 2 캡션
+	 * @param unrelatedText 하위표 사이에 어느 하위표에도 속하지 않는 줄을 넣을지
+	 */
+	private Caption compositeFixture(boolean unrelatedText) {
+		for (int i = 0; i < 2; i++) {
+			float x = 70 + i * 230;
+			rule(x + 2, 110, x + 195);
+			rule(x + 2, 135, x + 195);
+			for (int y : new int[] {100, 120, 145}) {
+				line(x + 5, y, x + 45);
+				line(x + 85, y, x + 105);
+			}
+			lines.add(new TextLine(1, "(" + (char) ('a' + i) + ") Description", new Box(x, 160, x + 195, 166)));
+			lines.add(new TextLine(1, "continued description", new Box(x, 169, x + 195, 175)));
+		}
+		if (unrelatedText) line(70, 153, 495);
+		return caption(185, "2");
+	}
+
+	@Test
+	@DisplayName("하위표 묶음: 하위표마다 데이터 영역과 설명 영역을 따로 나누고, 서로 겹치지 않는다")
+	void compositeRegionsPreserveDistinctPanels() {
+		Caption cap = compositeFixture(false);
+
+		var result = TableRegionFinder.findComposite(page(), cap).orElseThrow();
+
+		assertEquals(2, result.subTables().size());
+		assertTrue(result.region().contains(result.subTables().get(0).descriptionRegion()));
+		assertFalse(result.subTables().get(0).dataRegion().intersects(result.subTables().get(1).dataRegion()));
+	}
+
+	@Test
+	@DisplayName("하위표 묶음: 어느 하위표에도 속하지 않는 글자가 있으면 묶지 않는다")
+	void compositeRejectsUnrelatedText() {
+		Caption cap = compositeFixture(true);
+
+		assertTrue(TableRegionFinder.findComposite(page(), cap).isEmpty());
+	}
+
+	@Test
+	@DisplayName("하위표 묶음: 라벨이 (a) 다음 (b)로 이어지지 않으면 묶지 않는다")
+	void compositeRejectsMissingLabels() {
+		Caption cap = compositeFixture(false);
+		lines.removeIf(t -> t.text().startsWith("(b)"));
+
+		assertTrue(TableRegionFinder.findComposite(page(), cap).isEmpty());
+	}
 }

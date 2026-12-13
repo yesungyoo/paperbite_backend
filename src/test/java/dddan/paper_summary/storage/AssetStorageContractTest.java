@@ -1,4 +1,3 @@
-
 package dddan.paper_summary.storage;
 
 import dddan.paper_summary.parse.domain.AssetStorage;
@@ -32,10 +31,9 @@ class AssetStorageContractTest {
 		AssetStorage gcs = new GcsAssetStorageAdapter(mock(ObjectStorageService.class));
 
 		for (AssetType type : AssetType.values()) {
+			// 하위표는 "부모 번호 * 100 + 라벨 순번" (301 = 3번 표의 (a))
 			int index = switch (type) {
-				case SUBTABLE_CSV,
-					 SUBTABLE_PNG,
-					 SUBTABLE_DESCRIPTION -> 301;
+				case SUBTABLE_CSV, SUBTABLE_PNG, SUBTABLE_DESCRIPTION -> 301;
 				default -> 3;
 			};
 
