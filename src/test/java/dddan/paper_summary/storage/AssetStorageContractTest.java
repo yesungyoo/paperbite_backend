@@ -59,4 +59,29 @@ class AssetStorageContractTest {
 
 		verify(service).upload("papers/key-1/tables/table-002.csv", BYTES, "text/csv");
 	}
+
+	@Test
+	@DisplayName("local 어댑터의 deleteAll은 해당 키의 자산만 지운다")
+	void localDeleteAllRemovesOnlyThatKey() {
+		AssetStorage local = new LocalAssetStorageAdapter(tempDir.toString());
+		local.store(BYTES, AssetType.FIGURE_PNG, "key-1", 1);
+		local.store(BYTES, AssetType.TABLE_CSV, "key-1", 1);
+		local.store(BYTES, AssetType.FIGURE_PNG, "key-2", 1);
+
+		local.deleteAll("key-1");
+
+		assertFalse(Files.exists(tempDir.resolve("papers/key-1")));
+		assertTrue(Files.exists(tempDir.resolve("papers/key-2/figures/figure-001.png")));
+	}
+
+	@Test
+	@DisplayName("gcs 어댑터의 deleteAll은 해당 키 prefix로 삭제한다")
+	void gcsDeleteAllUsesKeyPrefix() {
+		ObjectStorageService service = mock(ObjectStorageService.class);
+		AssetStorage gcs = new GcsAssetStorageAdapter(service);
+
+		gcs.deleteAll("key-1");
+
+		verify(service).deleteByPrefix("papers/key-1/");
+	}
 }

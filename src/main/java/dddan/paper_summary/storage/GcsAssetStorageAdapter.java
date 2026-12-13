@@ -40,4 +40,15 @@ public class GcsAssetStorageAdapter implements AssetStorage {
 			throw new DomainException("GCS upload failed: " + e.getMessage(), e);
 		}
 	}
+
+	@Override
+	public void deleteAll(String paperKey) throws DomainException {
+		if (paperKey == null || paperKey.isBlank()) return;
+
+		try {
+			objectStorageService.deleteByPrefix(AssetType.keyPrefix(paperKey));
+		} catch (Exception e) {
+			throw new DomainException("GCS delete failed: " + e.getMessage(), e);
+		}
+	}
 }

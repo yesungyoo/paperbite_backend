@@ -7,6 +7,7 @@ import dddan.paper_summary.arxiv.dto.ArxivPaperDto;
 import dddan.paper_summary.arxiv.service.ArxivService;
 import dddan.paper_summary.common.error.ApiException;
 import dddan.paper_summary.parse.controller.ParseDtoMapper;
+import dddan.paper_summary.parse.controller.ParseFailureMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
@@ -62,7 +63,7 @@ public class ArxivController {
 		PaperAnalysisService.Result analysis = result.analysis();
 
 		if (!analysis.parseResult().isSuccess()) {
-			throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "PARSE_FAILED", "PDF를 파싱할 수 없습니다.");
+			throw ParseFailureMapper.toApiException(analysis.parseResult());
 		}
 
 		return ResponseEntity.ok(new ArxivAnalysisResponse(

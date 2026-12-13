@@ -71,7 +71,7 @@ public class ParseController {
 			var result = parseUseCase.parse(ref);
 			if (!result.isSuccess()) {
 				// 상세 원인은 ParseService 로그에 남아 있음
-				throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "PARSE_FAILED", "PDF를 파싱할 수 없습니다.");
+				throw ParseFailureMapper.toApiException(result);
 			}
 			return ResponseEntity.ok(mapper.toResponseDto(result));
 

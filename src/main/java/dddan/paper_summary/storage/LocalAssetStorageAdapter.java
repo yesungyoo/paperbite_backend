@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.stream.Stream;
 
 /**
  * 개발용 AssetStorage 구현체: 로컬 디스크에 저장한다.
@@ -38,12 +40,7 @@ public class LocalAssetStorageAdapter implements AssetStorage {
 		}
 
 		String objectPath = type.objectPath(paperKey, index);
-		Path target = baseDir.resolve(objectPath).normalize();
-
-		// baseDir 밖으로 나가는 경로 차단
-		if (!target.startsWith(baseDir)) {
-			throw new DomainException("AssetStorage.store(): invalid path " + objectPath);
-		}
+		Path target = resolveInsideBase(objectPath);
 
 		try {
 			Files.createDirectories(target.getParent());
@@ -52,5 +49,30 @@ public class LocalAssetStorageAdapter implements AssetStorage {
 		} catch (IOException e) {
 			throw new DomainException("Local store failed: " + e.getMessage(), e);
 		}
+	}
+
+	@Override
+	public void deleteAll(String paperKey) throws DomainException {
+		if (paperKey == null || paperKey.isBlank()) return;
+
+		Path dir = resolveInsideBase(AssetType.keyPrefix(paperKey));
+		if (!Files.exists(dir)) return;
+
+		try (Stream<Path> paths = Files.walk(dir)) {
+			for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) {   // 파일 먼저, 폴더는 나중에
+				Files.deleteIfExists(p);
+			}
+		} catch (IOException e) {
+			throw new DomainException("Local delete failed: " + e.getMessage(), e);
+		}
+	}
+
+	/** baseDir 밖으로 나가는 경로 차단 */
+	private Path resolveInsideBase(String relativePath) {
+		Path target = baseDir.resolve(relativePath).normalize();
+		if (!target.startsWith(baseDir) || target.equals(baseDir)) {
+			throw new DomainException("AssetStorage: invalid path " + relativePath);
+		}
+		return target;
 	}
 }

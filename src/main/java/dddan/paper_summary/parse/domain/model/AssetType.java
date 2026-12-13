@@ -23,10 +23,17 @@ public enum AssetType {
 	}
 
 	/**
+	 * 논문 하나의 자산이 모이는 경로 (예: papers/{paperKey}/)
+	 */
+	public static String keyPrefix(String paperKey) {
+		return "papers/" + paperKey + "/";
+	}
+
+	/**
 	 * 저장 경로 = objectName (예: papers/{paperKey}/figures/figure-001.png)
 	 */
 	public String objectPath(String paperKey, int index) {
-		return String.format("papers/%s/%s/%s-%03d.%s", paperKey, dir, prefix, index, extension);
+		return keyPrefix(paperKey) + String.format("%s/%s-%03d.%s", dir, prefix, index, extension);
 	}
 
 	public String contentType() {

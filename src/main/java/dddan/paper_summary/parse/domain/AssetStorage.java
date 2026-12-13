@@ -21,4 +21,12 @@ public interface AssetStorage {
 	 * @throws DomainException 저장 실패 시
 	 */
 	String store(byte[] bytes, AssetType type, String paperKey, int index) throws DomainException;
+
+	/**
+	 * 논문 저장 키 아래(papers/{paperKey}/)의 자산을 모두 삭제한다.
+	 * - 업로드 도중 실패했을 때 이미 저장된 자산을 정리하는 용도
+	 * - 지울 자산이 없으면 아무것도 하지 않는다.
+	 * @throws DomainException 삭제 실패 시
+	 */
+	void deleteAll(String paperKey) throws DomainException;
 }
