@@ -44,10 +44,10 @@ public class PaperAnalysisService {
 		ParseResult parseResult = parseUseCase.parse(
 			ref.toBuilder().storageKey(analysisId).build());
 		if (!parseResult.isSuccess()) {
+			// AI는 건너뜀. 실패 응답(422/500)은 컨트롤러가 ParseFailureMapper로 결정
 			log.warn("[ANALYSIS] analysisId={} parse failed, skip AI: {}",
 				analysisId, parseResult.getErrorMessage());
-			return new Result(analysisId, parseResult, null,
-				new ApiErrorResponse("PARSE_FAILED", "파싱에 실패해 AI 분석을 건너뛰었습니다."));
+			return new Result(analysisId, parseResult, null, null);
 		}
 
 		// 2) AI 요청 변환
