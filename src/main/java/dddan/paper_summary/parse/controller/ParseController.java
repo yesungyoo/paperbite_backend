@@ -56,7 +56,6 @@ public class ParseController {
 			PaperRef ref = PaperRef.builder()
 				.filename(file.getOriginalFilename())
 				.localPath(tempPdf.toString())
-				.inputStreamSupplier(() -> Files.newInputStream(tempPdf))
 				.build();
 
 			var result = parseUseCase.parse(ref);

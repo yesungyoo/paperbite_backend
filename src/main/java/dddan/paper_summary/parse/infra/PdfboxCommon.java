@@ -57,19 +57,20 @@ public final class PdfboxCommon {
 	}
 
 	/**
-	 * 추출 중간 파일(그림 PNG, 표 CSV)을 저장할 폴더를 만들고 경로를 반환한다.
-	 * - ref.workDir이 있으면 그 아래 subDir (요청별 작업 폴더, ParseService가 생성·삭제)
-	 * - 없으면 기존 방식인 tmp/{subDir}/{paperId} (추출기를 단독으로 쓰는 테스트용)
+	 * 추출 중간 파일(그림·페이지 PNG, 표 CSV)을 저장할 폴더를 만들고 경로를 반환한다.
+	 * - 요청별 작업 폴더(ref.workDir) 아래 subDir을 사용한다. (ParseService가 생성·삭제)
+	 * - 작업 폴더가 지정되지 않으면 실패로 처리한다. (프로젝트 폴더에 파일이 남지 않도록)
 	 *
 	 * @param ref    논문 참조 정보
-	 * @param subDir 하위 폴더 이름 (예: "figures", "tables")
+	 * @param subDir 하위 폴더 이름 (예: "figures", "tables", "pages")
 	 * @return 생성이 보장된 폴더 경로
-	 * @throws DomainException 폴더 생성 실패 시
+	 * @throws DomainException 작업 폴더가 없거나 폴더 생성 실패 시
 	 */
 	public static Path workDir(PaperRef ref, String subDir) throws DomainException {
-		Path dir = (ref.getWorkDir() != null && !ref.getWorkDir().isBlank())
-			? Path.of(ref.getWorkDir(), subDir)
-			: Path.of("tmp", subDir, String.valueOf(ref.getPaperId()));
+		if (ref.getWorkDir() == null || ref.getWorkDir().isBlank()) {
+			throw new DomainException("WORK_DIR_MISSING: 작업 폴더가 지정되지 않음");
+		}
+		Path dir = Path.of(ref.getWorkDir(), subDir);
 
 		try {
 			Files.createDirectories(dir);

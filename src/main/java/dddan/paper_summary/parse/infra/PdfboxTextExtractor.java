@@ -21,7 +21,7 @@ import java.util.List;
  *   를 함께 생성한다.
  * NOTE:
  * - PDFTextStripper의 startPage/endPage는 1-based.
- * - ColumnAwareTextStripper(네 커스텀)도 PDFTextStripper 상속이므로 동일하게 사용 가능.
+ * - ColumnAwareTextStripper(2단 컬럼 분리)는 PDFTextStripper를 상속하므로 동일하게 사용한다.
  */
 @Component
 public class PdfboxTextExtractor implements TextExtractor {
