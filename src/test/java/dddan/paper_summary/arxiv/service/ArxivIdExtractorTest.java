@@ -23,6 +23,11 @@ class ArxivIdExtractorTest {
 		"https://export.arxiv.org/abs/2101.00001, 2101.00001",
 		"https://arxiv.org/abs/hep-th/9711200, hep-th/9711200",
 		"https://arxiv.org/abs/math.GT/0309136v2, math.GT/0309136v2",
+		"https://arxiv.org/html/1706.03762v7, 1706.03762v7",
+		"https://arxiv.org/html/1706.03762v7/, 1706.03762v7",
+		"arXiv:1706.03762, 1706.03762",
+		"arxiv: 1706.03762v7, 1706.03762v7",
+		"arXiv:hep-th/9711200, hep-th/9711200",
 		"1706.03762, 1706.03762",
 		"hep-th/9711200, hep-th/9711200"
 	})
@@ -37,6 +42,8 @@ class ArxivIdExtractorTest {
 		"https://example.com/abs/1706.03762",
 		"https://arxiv.org/abs/",
 		"https://arxiv.org/abs/not-an-id",
+		"https://arxiv.org/html/",
+		"arXiv:",
 		"attention is all you need"
 	})
 	void rejectsInvalid(String input) {
