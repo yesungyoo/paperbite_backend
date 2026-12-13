@@ -1,4 +1,4 @@
-package dddan.paper_summary.parse.controller;
+package dddan.paper_summary.parse.web;
 
 import dddan.paper_summary.parse.domain.model.*;
 import dddan.paper_summary.parse.dto.*;

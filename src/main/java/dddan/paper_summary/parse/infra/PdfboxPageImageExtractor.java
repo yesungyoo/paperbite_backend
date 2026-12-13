@@ -1,7 +1,7 @@
 package dddan.paper_summary.parse.infra;
 
 import dddan.paper_summary.parse.domain.PageImageExtractor;
-import dddan.paper_summary.parse.domain.error.DomainException;
+import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.model.PageImageAsset;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 

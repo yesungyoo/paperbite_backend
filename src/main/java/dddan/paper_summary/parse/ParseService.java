@@ -1,7 +1,7 @@
 package dddan.paper_summary.parse;
 
 import dddan.paper_summary.parse.domain.*;
-import dddan.paper_summary.parse.domain.error.DomainException;
+import dddan.paper_summary.common.error.DomainException;
 import dddan.paper_summary.parse.domain.model.*;
 
 import dddan.paper_summary.parse.domain.section.SectionOrderFiller;

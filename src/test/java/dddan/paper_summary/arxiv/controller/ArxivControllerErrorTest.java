@@ -1,14 +1,13 @@
 package dddan.paper_summary.arxiv.controller;
 
 import dddan.paper_summary.arxiv.service.ArxivService;
-import dddan.paper_summary.common.error.ApiException;
-import dddan.paper_summary.parse.controller.ParseDtoMapper;
+import dddan.paper_summary.parse.web.ParseDtoMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import dddan.paper_summary.arxiv.service.ArxivException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -56,7 +55,7 @@ class ArxivControllerErrorTest {
 	@DisplayName("arXiv 연결 실패는 502 ARXIV_UNAVAILABLE")
 	void arxivUnavailable() throws Exception {
 		given(arxivService.search(anyString())).willThrow(
-			new ApiException(HttpStatus.BAD_GATEWAY, "ARXIV_UNAVAILABLE", "arXiv 서버에 연결할 수 없습니다."));
+			new ArxivException(ArxivException.Reason.UNAVAILABLE, "connection refused"));
 
 		mockMvc.perform(get("/api/arxiv/search").param("query", "attention"))
 			.andExpect(status().isBadGateway())
@@ -66,7 +65,10 @@ class ArxivControllerErrorTest {
 	@Test
 	@DisplayName("업로드 본문이 깨진 JSON이면 400 INVALID_REQUEST")
 	void brokenJson() throws Exception {
-		mockMvc.perform(post("/api/arxiv/upload").contentType(MediaType.APPLICATION_JSON).content("{bad"))
+		// language=text
+		String brokenBody = "{bad";
+
+		mockMvc.perform(post("/api/arxiv/upload").contentType(MediaType.APPLICATION_JSON).content(brokenBody))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
 	}

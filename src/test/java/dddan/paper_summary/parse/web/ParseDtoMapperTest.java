@@ -1,9 +1,10 @@
-package dddan.paper_summary.parse.controller;
+package dddan.paper_summary.parse.web;
 
 import dddan.paper_summary.parse.domain.model.PageImageAsset;
 import dddan.paper_summary.parse.domain.model.ParseResult;
 import dddan.paper_summary.parse.dto.FormulaPageResultDto;
 import dddan.paper_summary.parse.dto.ParseResponseDto;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

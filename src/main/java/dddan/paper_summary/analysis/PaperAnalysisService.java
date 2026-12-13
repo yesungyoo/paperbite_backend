@@ -5,7 +5,6 @@ import dddan.paper_summary.ai.client.AiClientException;
 import dddan.paper_summary.ai.dto.AiAnalyzeResponse;
 import dddan.paper_summary.ai.dto.AiRequestDto;
 import dddan.paper_summary.ai.mapper.AiRequestMapper;
-import dddan.paper_summary.common.error.ApiErrorResponse;
 import dddan.paper_summary.parse.domain.ParseUseCase;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.domain.model.ParseResult;
@@ -79,7 +78,7 @@ public class PaperAnalysisService {
 			log.warn("[ANALYSIS] analysisId={} AI failed code={}: {}",
 				analysisId, e.getCode(), e.getMessage());
 			return new Result(analysisId, parseResult, null,
-				new ApiErrorResponse(e.getCode(), e.getPublicMessage()));
+				new AiError(e.getCode(), e.getPublicMessage()));
 		}
 	}
 
@@ -95,6 +94,6 @@ public class PaperAnalysisService {
 		String analysisId,
 		ParseResult parseResult,
 		AiAnalyzeResponse aiResult,
-		ApiErrorResponse aiError
+		AiError aiError
 	) {}
 }

@@ -2,7 +2,7 @@ package dddan.paper_summary.parse.domain;
 
 import dddan.paper_summary.parse.domain.model.PaperRef;
 import dddan.paper_summary.parse.domain.model.ParseResult;
-import dddan.paper_summary.parse.domain.error.DomainException;
+import dddan.paper_summary.common.error.DomainException;
 
 /**
  * 전체 PDF 파싱 유스케이스의 도메인 진입점.
