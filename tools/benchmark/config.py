@@ -52,8 +52,8 @@ DEFAULTS = {
         "judge_page_dpi": 80,      # 영역 판정 화면의 페이지 썸네일 해상도
     },
 
-    # 영역 판정 대상 (사람이 추출 이미지를 보고 판정). 표는 v7에서 "tables" 추가
-    "region_kinds": ["figures"],
+    # 영역 판정 대상 (사람이 추출 이미지를 보고 판정)
+    "region_kinds": ["tables", "figures"],
 }
 
 
