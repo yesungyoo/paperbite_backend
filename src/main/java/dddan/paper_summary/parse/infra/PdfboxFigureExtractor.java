@@ -8,7 +8,9 @@ import dddan.paper_summary.parse.domain.layout.Caption;
 import dddan.paper_summary.parse.domain.layout.CaptionKind;
 import dddan.paper_summary.parse.domain.layout.DocumentLayout;
 import dddan.paper_summary.parse.domain.layout.FigureRegionFinder;
+import dddan.paper_summary.parse.domain.layout.PageHeader;
 import dddan.paper_summary.parse.domain.layout.PageLayout;
+import dddan.paper_summary.parse.domain.layout.TableRegionFinder;
 import dddan.paper_summary.parse.domain.model.FigureAsset;
 import dddan.paper_summary.parse.domain.model.PaperRef;
 
@@ -27,6 +29,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -37,6 +40,7 @@ import java.util.stream.Collectors;
  * 그림 추출
  * - 본문의 그림 캡션마다 캡션 위 그림 영역을 찾아(FigureRegionFinder), 렌더링한 페이지에서 잘라낸다.
  *   벡터로 그린 그림, 글 상자 그림, 이미지 여러 장으로 된 그림도 캡션 하나에 한 장으로 나온다.
+ * - 페이지 머리말과 같은 페이지의 표 영역은 그림 영역에서 뺀다.
  * - 그림 캡션을 하나도 찾지 못한 문서는 페이지에 들어 있는 이미지 객체를 그대로 저장한다. (본문 페이지만)
  */
 @Component
@@ -73,6 +77,9 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 
 		Map<Integer, PageLayout> pages = layout.pages().stream()
 			.collect(Collectors.toMap(PageLayout::pageNumber, Function.identity()));
+		Map<Integer, Float> contentTops = PageHeader.contentTops(layout);
+		TableRegionFinder.Side tableSide = TableRegionFinder.dominantSide(layout);
+		Map<Integer, FigureRegionFinder.Hints> hints = new HashMap<>();
 		PDFRenderer renderer = new PDFRenderer(doc);
 		float scale = dpi / 72f;
 
@@ -84,7 +91,9 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 		for (Caption caption : captions) {   // 문서 순서라 같은 페이지는 한 번만 렌더링
 			PageLayout page = pages.get(caption.pageNumber());
 			if (page == null) continue;
-			Optional<Box> region = FigureRegionFinder.find(page, caption);
+			FigureRegionFinder.Hints pageHints = hints.computeIfAbsent(page.pageNumber(),
+				n -> hintsFor(page, contentTops.getOrDefault(n, 0f), tableSide));
+			Optional<Box> region = FigureRegionFinder.find(page, caption, pageHints);
 			if (region.isEmpty()) continue;
 
 			if (renderedPage != caption.pageNumber()) {
@@ -106,6 +115,16 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 				.build());
 		}
 		return results;
+	}
+
+	/** 페이지 머리말 아래부터 찾고, 같은 페이지 표 영역은 그림에서 뺀다. */
+	private static FigureRegionFinder.Hints hintsFor(PageLayout page, float contentTop, TableRegionFinder.Side side) {
+		List<Box> tables = page.captions().stream()
+			.filter(c -> c.kind() == CaptionKind.TABLE)
+			.map(c -> TableRegionFinder.find(page, c, side))
+			.flatMap(Optional::stream)
+			.toList();
+		return new FigureRegionFinder.Hints(contentTop, tables);
 	}
 
 	/** 캡션이 없는 문서: 본문 페이지의 이미지 객체를 그대로 저장 */
