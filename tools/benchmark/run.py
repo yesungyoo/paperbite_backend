@@ -14,9 +14,10 @@ import requests
 from common import (RUNS_DIR, TOOL_DIR, add_select_args, load_config, pdf_path, read_json,
                     safe_id, select_papers, write_json)
 from make_gt import ensure_gt, needs_review, sections_need_review
-from report import expected_check, write_html, write_markdown
+from report import KIND_KO, expected_check, write_html, write_markdown
 from scoring import KINDS, SECTIONS, aggregate, score_kind, score_sections
 from suspicious import check_images
+from verdicts import region_items, summarize
 
 SERVER_GUIDE = """서버에 연결할 수 없음: {url}
 저장소 루트에서 서버를 먼저 띄울 것 (AI 서버는 꺼져 있어도 됨):
@@ -82,6 +83,10 @@ def evaluate(cfg: dict, paper: dict, body: dict, meta: dict, gt: dict | None) ->
     for kind in KINDS:
         result[kind] = score_kind(parse.get(kind) or [], gt.get(kind, []))
     images, flagged = check_images(parse, Path(cfg["storage_dir"]), cfg["suspicious"], gt.get("page_size_pt"))
+    result["region"] = {}
+    for kind in cfg["region_kinds"]:
+        items = region_items(paper["arxiv_id"], kind, images, result[kind]["tp_names"])
+        result["region"][kind] = {**summarize(items, result[kind]["gt"]), "items": items}
     result.update(
         status="ok", images=images, suspicious=flagged,
         gt_reviewed=not needs_review(gt), gt_review=gt.get("review", []),
@@ -137,8 +142,11 @@ def main():
         if r["status"] == "ok":
             t, f, s = r["tables"], r["figures"], r[SECTIONS]
             sec = f"  섹션 {s['tp']}/{s['gt']} (오탐 {s['fp']})" if "tp" in s else ""
+            region = "".join(f"  {KIND_KO[k]} 영역 정상 {g['CORRECT']}/{g['gt']}"
+                             + (f" (판정 필요 {g['pending']})" if g["pending"] else "")
+                             for k, g in r["region"].items())
             print(f"    {r['elapsed_sec']}s  표 {t['tp']}/{t['gt']} (오탐 {t['fp']})  "
-                  f"그림 {f['tp']}/{f['gt']} (오탐 {f['fp']}){sec}  의심 {len(r['suspicious'])}")
+                  f"그림 {f['tp']}/{f['gt']} (오탐 {f['fp']}){sec}  의심 {len(r['suspicious'])}{region}")
         else:
             print(f"    {r['status']}: {r.get('error')}")
 
@@ -172,6 +180,9 @@ def main():
         t, f = agg["tables"], agg["figures"]
         s = agg.get(SECTIONS)
         sec = f"  섹션 {s['tp']}/{s['gt']} 오탐 {s['fp']}" if s else ""
+        sec += "".join(f"  {KIND_KO[k]} 영역 정상 {g['CORRECT']}/{g['gt']}"
+                       + (f" (판정 필요 {g['pending']})" if g["pending"] else "")
+                       for k, g in agg.get("region", {}).items())
         print(f"  {split:<4} 표 {t['tp']}/{t['gt']} 오탐 {t['fp']}  그림 {f['tp']}/{f['gt']} 오탐 {f['fp']}{sec}  "
               f"({agg['papers']}편, {agg['elapsed_sec']}s)")
     print(f"\n보고서: {run_dir / 'report.md'}\n확인용: {run_dir / 'review.html'}")

@@ -2,6 +2,7 @@
 import re
 
 from common import canonical_name
+from verdicts import summarize
 
 KINDS = ("tables", "figures")
 SECTIONS = "sections"
@@ -105,6 +106,14 @@ def aggregate(paper_results: list[dict]) -> dict:
             for k in total:
                 total[k] += p[kind][k]
         out[kind] = with_metrics(total)
+
+    # 영역 판정 합계 (판정 대상 종류만)
+    region_kinds = set.intersection(*(set(p.get("region", {})) for p in paper_results)) if paper_results else set()
+    if region_kinds:
+        out["region"] = {}
+        for kind in sorted(region_kinds):
+            items = [i for p in paper_results for i in p["region"][kind]["items"]]
+            out["region"][kind] = summarize(items, sum(p["region"][kind]["gt"] for p in paper_results))
     return out
 
 

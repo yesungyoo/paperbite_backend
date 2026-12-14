@@ -48,7 +48,12 @@ DEFAULTS = {
     "review_html": {
         "thumb_max_px": 420,       # 보고서에 넣는 추출 이미지 최대 변 길이
         "page_thumb_dpi": 60,      # 놓친 캡션 페이지 썸네일 해상도
+        "judge_max_px": 640,       # 영역 판정 화면의 추출 이미지 최대 변 길이
+        "judge_page_dpi": 80,      # 영역 판정 화면의 페이지 썸네일 해상도
     },
+
+    # 영역 판정 대상 (사람이 추출 이미지를 보고 판정). 표는 v7에서 "tables" 추가
+    "region_kinds": ["figures"],
 }
 
 
