@@ -3,6 +3,7 @@ package dddan.paper_summary.parse.infra;
 import dddan.paper_summary.parse.domain.FigureExtractor;
 import dddan.paper_summary.parse.domain.PdfHandle;
 import dddan.paper_summary.common.error.DomainException;
+import dddan.paper_summary.parse.domain.layout.BodyLinePositions;
 import dddan.paper_summary.parse.domain.layout.Box;
 import dddan.paper_summary.parse.domain.layout.Caption;
 import dddan.paper_summary.parse.domain.layout.CaptionKind;
@@ -79,6 +80,7 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 			.collect(Collectors.toMap(PageLayout::pageNumber, Function.identity()));
 		Map<Integer, Float> contentTops = PageHeader.contentTops(layout);
 		TableRegionFinder.Side tableSide = TableRegionFinder.dominantSide(layout);
+		BodyLinePositions body = BodyLinePositions.of(layout);
 		Map<Integer, FigureRegionFinder.Hints> hints = new HashMap<>();
 		PDFRenderer renderer = new PDFRenderer(doc);
 		float scale = dpi / 72f;
@@ -92,7 +94,7 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 			PageLayout page = pages.get(caption.pageNumber());
 			if (page == null) continue;
 			FigureRegionFinder.Hints pageHints = hints.computeIfAbsent(page.pageNumber(),
-				n -> hintsFor(page, contentTops.getOrDefault(n, 0f), tableSide));
+				n -> hintsFor(page, contentTops.getOrDefault(n, 0f), tableSide, body));
 			Optional<Box> region = FigureRegionFinder.find(page, caption, pageHints);
 			if (region.isEmpty()) continue;
 
@@ -118,10 +120,11 @@ public class PdfboxFigureExtractor implements FigureExtractor {
 	}
 
 	/** 페이지 머리말 아래부터 찾고, 같은 페이지 표 영역은 그림에서 뺀다. */
-	private static FigureRegionFinder.Hints hintsFor(PageLayout page, float contentTop, TableRegionFinder.Side side) {
+	private static FigureRegionFinder.Hints hintsFor(PageLayout page, float contentTop, TableRegionFinder.Side side,
+		BodyLinePositions body) {
 		List<Box> tables = page.captions().stream()
 			.filter(c -> c.kind() == CaptionKind.TABLE)
-			.map(c -> TableRegionFinder.find(page, c, side))
+			.map(c -> TableRegionFinder.find(page, c, side, body))
 			.flatMap(Optional::stream)
 			.toList();
 		return new FigureRegionFinder.Hints(contentTop, tables);

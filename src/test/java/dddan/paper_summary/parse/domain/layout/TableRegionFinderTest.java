@@ -557,4 +557,58 @@ class TableRegionFinderTest {
 
 		assertTrue(TableRegionFinder.findComposite(page(), cap).isEmpty());
 	}
+
+	/** 2단 본문 (72~300, 312~540)을 표 아래쪽에 30줄씩 두어 본문 위치를 정한다 */
+	private BodyLinePositions twoColumnBody() {
+		for (int i = 0; i < 30; i++) {
+			line(72, 300 + i * 10, 300);
+			line(312, 300 + i * 10, 540);
+		}
+		return BodyLinePositions.of(new DocumentLayout(List.of(page()), Optional.empty()));
+	}
+
+	@Test
+	@DisplayName("본문 위치를 알면 본문 단보다 넓게 합쳐진 표 머리글 줄에서 멈추지 않는다")
+	void wideMergedHeaderIsNotBody() {
+		BodyLinePositions body = twoColumnBody();
+		rule(100, 110, 500);                // 위 가로선
+		line(110, 115, 490);                // 여러 칸이 한 줄로 합쳐진 머리글 (단 너비 228보다 넓음)
+		rule(100, 125, 500);
+		line(110, 130, 200);
+		rule(100, 145, 500);                // 아래 가로선
+		Caption cap = caption(155, "1");
+
+		Box known = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE, body).orElseThrow();
+		Box unknown = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(107, known.top(), 0.5);
+		assertEquals(122, unknown.top(), 0.5);   // 이전 방식: 넓은 줄을 본문으로 보고 멈춤
+	}
+
+	@Test
+	@DisplayName("본문 위치와 양 끝이 맞는 줄(단 본문, 두 단 전체 폭)에서는 멈춘다")
+	void stopsAtLineMatchingBodyPosition() {
+		BodyLinePositions body = twoColumnBody();
+		rule(60, 80, 550);                  // 다른 표의 가로선
+		line(72, 90, 540);                  // 두 단에 걸친 각주
+		rule(60, 110, 550);
+		line(110, 115, 200);
+		rule(60, 125, 550);
+		Caption cap = caption(135, "2");
+
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE, body).orElseThrow();
+		assertEquals(107, region.top(), 0.5);
+	}
+
+	@Test
+	@DisplayName("표 폭의 절반보다 짧은 선(그림 축 등)으로는 이어 붙이지 않는다")
+	void doesNotChainShortRule() {
+		rule(100, 80, 180);                 // 위쪽 그림의 축 (80pt)
+		rule(100, 110, 500);
+		line(110, 115, 200);
+		rule(100, 125, 500);
+		Caption cap = caption(135, "3");
+
+		Box region = TableRegionFinder.find(page(), cap, TableRegionFinder.Side.ABOVE).orElseThrow();
+		assertEquals(107, region.top(), 0.5);
+	}
 }
