@@ -33,7 +33,7 @@
    - 영역 성공률 = 정상 / 정답 수 (놓친 것 포함)
    - 판정은 (논문, 종류, 캡션, 이미지 해시)로 `bench/verdicts/`에 저장한다.
      다음 실행에서 이미지가 같으면 판정을 그대로 쓰고, 이미지가 바뀐 것만 다시 판정한다.
-   - 대상 종류는 설정 `region_kinds` (기본 그림만)
+   - 대상 종류는 설정 `region_kinds` (기본 표·그림)
 5. **의심 이미지**: 영역이 틀렸는지는 이름으로 알 수 없어서, 아래 경우를 표시해 눈으로 볼 대상을 줄인다.
    - 높이 20px 미만 또는 너비 50px 미만
    - 페이지(150dpi) 넓이의 60% 이상
@@ -72,6 +72,8 @@ python tools/benchmark/run.py --split dev --tag baseline --rescore
 # 6. 영역 판정: review.html 위쪽 '영역 판정'에서 판정 → '판정 저장' → 내려받은 파일 넣기 → 다시 채점
 python tools/benchmark/verdicts.py import $HOME\Downloads\verdicts-baseline.json
 python tools/benchmark/run.py --split dev --tag baseline --rescore
+#    judge/ 이미지 파일 이름(해시 앞 12자리)으로 만든 판정은 --tag로 실행 결과에서 캡션·해시를 채움
+python tools/benchmark/verdicts.py import 판정.json --tag baseline
 
 # 7. 비교 (새로 놓친 캡션·섹션, 나빠진 영역이 있으면 종료 코드 2)
 python tools/benchmark/compare.py baseline after-fix

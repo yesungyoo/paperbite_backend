@@ -355,7 +355,9 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 			b = Math.max(b, (float) visible.getMinY());
 			t = Math.min(t, (float) visible.getMaxY());
 			if (r <= l || t <= b) return;
-			graphics.add(new Graphic(pageNumber, GraphicKind.IMAGE, toBox(l, b, r, t)));
+			// 아주 얇은 이미지는 선 (표 괘선을 1픽셀 이미지로 그리는 PDF가 있음)
+			GraphicKind kind = (r - l < LINE_THICKNESS || t - b < LINE_THICKNESS) ? GraphicKind.LINE : GraphicKind.IMAGE;
+			graphics.add(new Graphic(pageNumber, kind, toBox(l, b, r, t)));
 		}
 
 		@Override

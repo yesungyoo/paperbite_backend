@@ -3,6 +3,7 @@ package dddan.paper_summary.parse.infra;
 import dddan.paper_summary.parse.domain.PdfHandle;
 import dddan.paper_summary.parse.domain.TableExtractor;
 import dddan.paper_summary.common.error.DomainException;
+import dddan.paper_summary.parse.domain.layout.BodyLinePositions;
 import dddan.paper_summary.parse.domain.layout.Box;
 import dddan.paper_summary.parse.domain.layout.Caption;
 import dddan.paper_summary.parse.domain.layout.CaptionKind;
@@ -93,6 +94,7 @@ public class PdfboxTableExtractor implements TableExtractor {
 		Map<Integer, PageLayout> pages = layout.pages().stream()
 			.collect(Collectors.toMap(PageLayout::pageNumber, Function.identity()));
 		TableRegionFinder.Side side = TableRegionFinder.dominantSide(layout);
+		BodyLinePositions body = BodyLinePositions.of(layout);
 		BasicExtractionAlgorithm basic = new BasicExtractionAlgorithm();
 		PDFRenderer renderer = new PDFRenderer(doc);
 		float scale = dpi / 72f;
@@ -105,7 +107,7 @@ public class PdfboxTableExtractor implements TableExtractor {
 		for (Caption caption : captions) {   // 문서 순서라 같은 페이지는 한 번만 렌더링
 			PageLayout pageLayout = pages.get(caption.pageNumber());
 			if (pageLayout == null) continue;
-			Optional<CompositeRegion> found = TableRegionFinder.findDetailed(pageLayout, caption, side);
+			Optional<CompositeRegion> found = TableRegionFinder.findDetailed(pageLayout, caption, side, body);
 			if (found.isEmpty()) continue;
 			Box region = found.get().region();
 			String name = "p" + caption.pageNumber() + "_t" + seq;

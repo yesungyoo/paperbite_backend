@@ -12,13 +12,14 @@
 놓친 캡션(MISSING)은 캡션 재현율로, 다른 캡션과 같은 이미지(중복)는 해시로 자동으로 센다.
 
 python tools/benchmark/verdicts.py import $HOME\\Downloads\\verdicts-v5.json   (review.html에서 저장한 판정 넣기)
+python tools/benchmark/verdicts.py import 판정.json --tag v7                    (해시 앞 12자리만 있는 판정: v7 결과에서 캡션·해시 찾기)
 python tools/benchmark/verdicts.py stats                                       (저장된 판정 수)
 """
 import argparse
 from datetime import datetime
 from pathlib import Path
 
-from common import BENCH_DIR, read_json, safe_id, write_json
+from common import BENCH_DIR, RUNS_DIR, read_json, safe_id, write_json
 
 VERDICT_DIR = BENCH_DIR / "verdicts"
 VERDICTS = ("CORRECT", "PARTIAL", "OVER_CROP", "WRONG_REGION")
@@ -82,13 +83,39 @@ def summarize(items: list[dict], gt: int) -> dict:
     }
 
 
-def import_file(path: Path) -> tuple[int, int]:
-    """review.html에서 저장한 판정 파일을 논문별 저장소에 합친다. (추가·변경 수, 건너뜀 수)"""
+def _resolve(items: list[dict], tag: str) -> list[dict]:
+    """해시 앞부분만 있는 판정(판정 이미지 파일 이름의 12자리)을 실행 결과의 캡션·전체 해시로 채운다.
+    한 논문·종류 안에서 앞부분이 하나로만 맞을 때만 채우고, 아니면 그대로 둔다(건너뜀)."""
+    summary = read_json(RUNS_DIR / tag / "summary.json")
+    known: dict[tuple[str, str], list[dict]] = {}
+    for paper in summary.get("papers", []):
+        for kind, group in paper.get("region", {}).items():
+            known[(paper["arxiv_id"], kind)] = group.get("items", [])
+    resolved = []
+    for item in items:
+        prefix = item.get("hash") or ""
+        if len(prefix) < 32:
+            matches = [i for i in known.get((item.get("arxiv_id"), item.get("kind")), [])
+                       if prefix and (i.get("hash") or "").startswith(prefix)]
+            if len(matches) == 1:
+                item = {**item, "hash": matches[0]["hash"], "caption": matches[0]["caption"]}
+            else:
+                item = {**item, "hash": None}
+        resolved.append(item)
+    return resolved
+
+
+def import_file(path: Path, tag: str | None = None) -> tuple[int, int]:
+    """판정 파일을 논문별 저장소에 합친다. (추가·변경 수, 건너뜀 수)
+    tag를 주면 해시 앞부분만 있는 판정을 그 실행 결과로 채운다."""
     data = read_json(path)
+    items = data.get("items", [])
+    if tag:
+        items = _resolve(items, tag)
     by_paper: dict[str, list[dict]] = {}
     skipped = 0
-    for item in data.get("items", []):
-        if item.get("verdict") not in VERDICTS or not item.get("hash"):
+    for item in items:
+        if item.get("verdict") not in VERDICTS or not item.get("hash") or not item.get("caption"):
             skipped += 1
             continue
         by_paper.setdefault(item["arxiv_id"], []).append(item)
@@ -111,11 +138,12 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     imp = sub.add_parser("import", help="review.html에서 저장한 판정 파일 넣기")
     imp.add_argument("file", type=Path)
+    imp.add_argument("--tag", help="해시 앞부분만 있는 판정을 채울 실행 이름")
     sub.add_parser("stats", help="논문별 저장된 판정 수")
     args = parser.parse_args()
 
     if args.cmd == "import":
-        changed, skipped = import_file(args.file)
+        changed, skipped = import_file(args.file, args.tag)
         print(f"판정 {changed}개 저장 (건너뜀 {skipped}개): {VERDICT_DIR}")
         print("숫자 반영: python tools/benchmark/run.py --split all --tag <tag> --rescore")
     else:

@@ -100,17 +100,36 @@ public final class TableRegionFinder {
 
 	/** 표 영역. 문서의 주된 쪽에서 먼저 찾고, 없으면 반대쪽에서 찾는다. */
 	public static Optional<Box> find(PageLayout page, Caption caption, Side preferred) {
-		return findDetailed(page, caption, preferred).map(CompositeRegion::region);
+		return find(page, caption, preferred, BodyLinePositions.UNKNOWN);
 	}
 
-	/** 표 영역과 하위표 영역. 일반 표로 찾지 못했을 때만 하위표 묶음을 찾는다. */
+	public static Optional<Box> find(PageLayout page, Caption caption, Side preferred, BodyLinePositions body) {
+		return findDetailed(page, caption, preferred, body).map(CompositeRegion::region);
+	}
+
 	public static Optional<CompositeRegion> findDetailed(PageLayout page, Caption caption, Side preferred) {
-		Optional<Box> simple = findSimple(page, caption, preferred);
-		if (simple.isPresent()) return simple.map(b -> new CompositeRegion(b, List.of()));
-		return findComposite(page, caption);
+		return findDetailed(page, caption, preferred, BodyLinePositions.UNKNOWN);
 	}
 
-	private static Optional<Box> findSimple(PageLayout page, Caption caption, Side preferred) {
+	/**
+	 * 표 영역과 하위표 영역. 일반 표로 찾지 못했을 때만 하위표 묶음을 찾는다.
+	 * - body: 문서의 본문 줄 위치. 가로선 사이의 줄이 본문인지 가릴 때 쓴다. (모르면 페이지 단위 본문 줄 너비)
+	 */
+	public static Optional<CompositeRegion> findDetailed(PageLayout page, Caption caption, Side preferred,
+		BodyLinePositions body) {
+		Optional<Box> simple = findSimple(page, caption, preferred, body);
+		if (simple.isPresent()) return simple.map(b -> new CompositeRegion(b, List.of()));
+		Optional<CompositeRegion> composite = findComposite(page, caption);
+		if (composite.isPresent()) return composite;
+		// 마지막 대체 경로: 문서의 주된 방향에서 열린 세로 구분선 표만 복구한다.
+		CaptionScene scene = preferred == Side.ABOVE ? CaptionScene.above(page, caption) : CaptionScene.below(page, caption);
+		return OpenGridRecovery.find(scene).map(b -> {
+			log.debug("[TABLE-OPEN-GRID-RESULT] caption={} side={} region={}", caption.name(), preferred, b);
+			return new CompositeRegion(b, List.of());
+		});
+	}
+
+	private static Optional<Box> findSimple(PageLayout page, Caption caption, Side preferred, BodyLinePositions body) {
 		CaptionScene first = preferred == Side.ABOVE ? CaptionScene.above(page, caption) : CaptionScene.below(page, caption);
 		CaptionScene second = preferred == Side.ABOVE ? CaptionScene.below(page, caption) : CaptionScene.above(page, caption);
 
@@ -120,9 +139,10 @@ public final class TableRegionFinder {
 			if (seed == null) continue;
 			if (claimedOnPreferredSide(page, caption, preferred, scene, seed)) continue;
 
-			Box base = chain(scene, seed, page, caption);
+			Box base = chain(scene, seed, page, caption, body);
 			Box result = expandTowardCaption(scene, base);
 			if (scene == first) result = recoverSingleRuleRows(scene, seed, result);
+			result = TrailingRowRecovery.extend(scene, result, body);
 			log.debug("[TABLE-RESULT] caption={} side={} region={}", caption.name(), side(scene), result);
 			return Optional.of(result);
 		}
@@ -132,9 +152,11 @@ public final class TableRegionFinder {
 			Box seed = seedRule(scene, FALLBACK_SEED_GAP);
 			if (seed == null || claimedOnPreferredSide(page, caption, preferred, scene, seed)) continue;
 			float bodyWidth = bodyLineWidth(scene);
-			if (hasBodyLineBetween(scene, seed, scene.cap, bodyWidth)) continue;
+			// 완화된 경로라 보수적으로: 본문 위치와 맞는 줄 또는 본문 줄 너비 이상인 줄이 있으면 쓰지 않는다
+			if (hasBodyLineBetween(scene, seed, scene.cap, bodyWidth, body)
+				|| hasBodyLineBetween(scene, seed, scene.cap, bodyWidth, BodyLinePositions.UNKNOWN)) continue;
 
-			Box result = chain(scene, seed, page, caption);
+			Box result = chain(scene, seed, page, caption, body);
 			Box normalized = scene.toPage(result);
 			// 여백만 있는 가로선 하나가 아니라, 서로 떨어진 두 가로선과 그 사이 글자가 있어야 한다.
 			boolean anotherRule = rules(scene).stream().anyMatch(r ->
@@ -151,6 +173,7 @@ public final class TableRegionFinder {
 				continue;
 			}
 			result = expandTowardCaption(scene, result);
+			result = TrailingRowRecovery.extend(scene, result, body);
 			log.debug("[TABLE-FALLBACK-RESULT] caption={} side={} region={}", caption.name(), side(scene), result);
 			return Optional.of(result);
 		}
@@ -539,7 +562,7 @@ public final class TableRegionFinder {
 	}
 
 	/** 시작 가로선에서 위로 가로선을 이어 붙인 영역 */
-	private static Box chain(CaptionScene scene, Box seed, PageLayout page, Caption caption) {
+	private static Box chain(CaptionScene scene, Box seed, PageLayout page, Caption caption, BodyLinePositions body) {
 		List<Box> rules = rules(scene);
 		float bodyWidth = bodyLineWidth(scene);
 		Box region = seed;
@@ -550,9 +573,11 @@ public final class TableRegionFinder {
 			for (Box r : rules) {
 				if (r.bottom() >= last.top() - 1) continue;
 				if (r.horizontalOverlap(last) < Math.min(r.width(), last.width()) * RULE_OVERLAP_RATIO) continue;
+				// 표의 가로선은 표 폭의 절반 이상 (그림 축 같은 짧은 선으로 넘어가지 않도록. 짧은 부분 괘선은 건너뜀)
+				if (r.width() < region.width() * RULE_OVERLAP_RATIO) continue;
 				if (next == null || r.bottom() > next.bottom()) next = r;
 			}
-			if (next == null || hasBodyLineBetween(scene, next, last, bodyWidth)) break;
+			if (next == null || hasBodyLineBetween(scene, next, last, bodyWidth, body)) break;
 			region = region.union(next);
 			last = next;
 		}
@@ -751,11 +776,18 @@ public final class TableRegionFinder {
 		return rules;
 	}
 
-	/** 두 가로선 사이에 본문 줄이 있는지 */
-	private static boolean hasBodyLineBetween(CaptionScene scene, Box upper, Box lower, float bodyWidth) {
+	/**
+	 * 두 가로선 사이에 본문 줄이 있는지
+	 * - 문서의 본문 위치를 알면 양 끝이 본문 위치와 맞는 줄만 본문으로 본다.
+	 *   (여러 칸이 한 줄로 합쳐진 표 머리글은 본문보다 넓어도 본문이 아님)
+	 * - 모르면 페이지 단위 본문 줄 너비 이상인 줄을 본문으로 본다.
+	 */
+	private static boolean hasBodyLineBetween(CaptionScene scene, Box upper, Box lower, float bodyWidth,
+		BodyLinePositions body) {
 		for (Box b : scene.lines) {
-			if (b.top() >= upper.bottom() && b.bottom() <= lower.top() && b.horizontalOverlap(lower) > 0
-				&& b.width() >= bodyWidth - BODY_WIDTH_TOLERANCE) return true;
+			if (b.top() < upper.bottom() || b.bottom() > lower.top() || b.horizontalOverlap(lower) <= 0) continue;
+			boolean bodyLine = body.known() ? body.matches(b) : b.width() >= bodyWidth - BODY_WIDTH_TOLERANCE;
+			if (bodyLine) return true;
 		}
 		return false;
 	}

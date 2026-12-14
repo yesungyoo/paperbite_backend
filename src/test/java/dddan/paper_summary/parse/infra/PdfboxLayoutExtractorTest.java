@@ -235,5 +235,26 @@ class PdfboxLayoutExtractorTest {
 		assertEquals(192, graphics.get(0).box().bottom(), 0.5);
 		assertEquals(492, graphics.get(1).box().bottom(), 0.5);
 	}
-}
 
+	@Test
+	@DisplayName("아주 얇은 이미지는 선으로 기록한다 (이미지로 그린 표 괘선)")
+	void recordsThinImageAsLine() throws IOException {
+		Path path = tempDir.resolve("image-rule.pdf");
+		try (PDDocument doc = new PDDocument()) {
+			PDPage page = new PDPage();
+			doc.addPage(page);
+			var image = LosslessFactory.createFromImage(doc, new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB));
+			try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+				cs.drawImage(image, 100, 600, 300, 0.5f);   // 가로 괘선
+				cs.drawImage(image, 100, 500, 0.5f, 40);    // 세로 괘선
+				cs.drawImage(image, 100, 300, 50, 50);      // 보통 이미지
+			}
+			doc.save(path.toFile());
+		}
+
+		List<Graphic> graphics = extract(path).pages().get(0).graphics();
+
+		assertEquals(List.of(GraphicKind.LINE, GraphicKind.LINE, GraphicKind.IMAGE),
+			graphics.stream().map(Graphic::kind).toList());
+	}
+}
