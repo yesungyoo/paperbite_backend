@@ -17,7 +17,9 @@ import org.apache.pdfbox.text.TextPosition;
 import org.apache.pdfbox.util.Matrix;
 import org.springframework.stereotype.Component;
 
+import java.awt.geom.Area;
 import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -346,12 +348,23 @@ public class PdfboxLayoutExtractor implements LayoutExtractor {
 				b = Math.min(b, p.y);
 				t = Math.max(t, p.y);
 			}
+			// 클리핑 경로 밖은 보이지 않으므로 보이는 부분만 남긴다
+			Rectangle2D visible = getGraphicsState().getCurrentClippingPath().getBounds2D();
+			l = Math.max(l, (float) visible.getMinX());
+			r = Math.min(r, (float) visible.getMaxX());
+			b = Math.max(b, (float) visible.getMinY());
+			t = Math.min(t, (float) visible.getMaxY());
+			if (r <= l || t <= b) return;
 			graphics.add(new Graphic(pageNumber, GraphicKind.IMAGE, toBox(l, b, r, t)));
 		}
 
 		@Override
 		public void clip(int windingRule) {
-			// 클리핑 경로는 그려지지 않으므로 기록하지 않음 (이어지는 endPath에서 버림)
+			// 클리핑 경로는 그려지지 않으므로 그래픽으로 기록하지 않고 (이어지는 endPath에서 버림)
+			// 이미지의 보이는 영역 계산에만 쓴다. 저장/복원(q/Q)은 그래픽 상태가 처리한다.
+			if (!hasPath) return;
+			getGraphicsState().intersectClippingPath(
+				new Area(new Rectangle2D.Float(minX, minY, maxX - minX, maxY - minY)));
 		}
 
 		@Override

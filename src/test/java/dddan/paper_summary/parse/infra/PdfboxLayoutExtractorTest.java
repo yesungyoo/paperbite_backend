@@ -209,4 +209,31 @@ class PdfboxLayoutExtractorTest {
 		assertTrue(graphics.get(1).strokedRectangles().isEmpty());
 		assertTrue(graphics.get(2).strokedRectangles().isEmpty());
 	}
+
+	@Test
+	@DisplayName("클리핑으로 잘린 이미지는 보이는 영역만 기록하고, 클리핑은 상태 복원 뒤 풀린다")
+	void recordsVisibleImageArea() throws IOException {
+		Path path = tempDir.resolve("clipped-image.pdf");
+		try (PDDocument doc = new PDDocument()) {
+			PDPage page = new PDPage();
+			doc.addPage(page);
+			var image = LosslessFactory.createFromImage(doc, new BufferedImage(50, 50, BufferedImage.TYPE_INT_RGB));
+			try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+				cs.saveGraphicsState();
+				cs.addRect(100, 600, 200, 100);      // 보이는 영역: top 92 ~ bottom 192
+				cs.clip();
+				cs.drawImage(image, 100, 400, 200, 300);   // 그려진 영역: top 92 ~ bottom 392
+				cs.restoreGraphicsState();
+				cs.drawImage(image, 100, 300, 50, 50);     // 클리핑 밖: top 442 ~ bottom 492
+			}
+			doc.save(path.toFile());
+		}
+
+		List<Graphic> graphics = extract(path).pages().get(0).graphics();
+
+		assertEquals(2, graphics.size());
+		assertEquals(192, graphics.get(0).box().bottom(), 0.5);
+		assertEquals(492, graphics.get(1).box().bottom(), 0.5);
+	}
 }
+

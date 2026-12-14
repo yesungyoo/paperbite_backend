@@ -35,8 +35,12 @@ class FigureRegionFinderTest {
 	}
 
 	private Optional<Box> find(Caption caption) {
+		return find(caption, FigureRegionFinder.Hints.NONE);
+	}
+
+	private Optional<Box> find(Caption caption, FigureRegionFinder.Hints hints) {
 		PageLayout page = new PageLayout(1, 612, 792, lines, captions, graphics);
-		return FigureRegionFinder.find(page, caption);
+		return FigureRegionFinder.find(page, caption, hints);
 	}
 
 	@Test
@@ -128,5 +132,80 @@ class FigureRegionFinderTest {
 		Box region = find(cap).orElseThrow();
 		assertEquals(112, region.top(), 0.5);
 		assertEquals(203, region.bottom(), 0.5);
+	}
+
+	@Test
+	@DisplayName("머리말 아래 본문 시작 높이보다 위는 넣지 않는다")
+	void stopsAtContentTop() {
+		graphic(GraphicKind.SHAPE, 72, 40, 540, 55);         // 머리말 영역 도형
+		graphic(GraphicKind.SHAPE, 100, 65, 300, 200);       // 그림 (머리말과 10pt)
+		Caption cap = caption(72, 210, 540, "5");
+
+		assertEquals(37, find(cap).orElseThrow().top(), 0.5);
+		assertEquals(62, find(cap, new FigureRegionFinder.Hints(60, List.of())).orElseThrow().top(), 0.5);
+	}
+
+	@Test
+	@DisplayName("표 영역 안의 그래픽은 넣지 않는다")
+	void skipsExcludedTableRegion() {
+		graphic(GraphicKind.LINE, 100, 120, 300, 120);       // 표 가로선
+		graphic(GraphicKind.LINE, 100, 180, 300, 180);
+		graphic(GraphicKind.SHAPE, 100, 188, 300, 300);      // 그림 (표와 8pt)
+		Caption cap = caption(72, 305, 540, "6");
+
+		var hints = new FigureRegionFinder.Hints(0, List.of(new Box(95, 115, 305, 183)));
+		assertEquals(185, find(cap, hints).orElseThrow().top(), 0.5);
+	}
+
+	@Test
+	@DisplayName("나란히 놓인 그림에서 옆 캡션 쪽 그래픽은 넣지 않는다")
+	void leavesNeighbourFigure() {
+		graphic(GraphicKind.SHAPE, 80, 200, 300, 300);       // 왼쪽 그림
+		graphic(GraphicKind.SHAPE, 310, 200, 530, 300);      // 오른쪽 그림 (10pt 옆)
+		Caption left = caption(72, 305, 290, "7");
+		caption(320, 305, 540, "8");
+
+		assertEquals(303, find(left).orElseThrow().x1(), 0.5);
+	}
+
+	@Test
+	@DisplayName("두 단 페이지에서는 다른 단 본문 쪽으로 넓히지 않는다")
+	void staysInColumn() {
+		for (float top = 80; top < 700; top += 12) line(312, top, 540, "right column body text line goes here");
+		for (float top = 400; top < 700; top += 12) line(72, top, 300, "left column body text line goes here");
+		graphic(GraphicKind.SHAPE, 80, 200, 290, 300);
+		line(296, 250, 330, "label");                         // 다른 단에 걸친 짧은 글자
+		Caption cap = caption(72, 305, 300, "9");
+
+		assertEquals(293, find(cap).orElseThrow().x1(), 0.5);
+	}
+
+	@Test
+	@DisplayName("가로선 하나만 있는 납작한 영역은 그림으로 보지 않는다")
+	void rejectsThinRegion() {
+		graphic(GraphicKind.LINE, 100, 195, 300, 195);
+		Caption cap = caption(72, 205, 540, "10");
+
+		assertTrue(find(cap).isEmpty());
+	}
+
+	@Test
+	@DisplayName("캡션과 그림 사이가 조금 멀어도 사이에 본문 줄이 없으면 찾는다")
+	void findsFartherSeedWithoutBodyLine() {
+		graphic(GraphicKind.SHAPE, 100, 100, 300, 200);      // 캡션과 40pt
+		Caption cap = caption(72, 240, 540, "11");
+
+		assertEquals(203, find(cap).orElseThrow().bottom(), 0.5);
+	}
+
+	@Test
+	@DisplayName("두 캡션에 걸친 그래픽은 더 많이 겹치는 캡션의 것으로 본다")
+	void givesSharedGraphicToMoreOverlappingCaption() {
+		graphic(GraphicKind.SHAPE, 80, 200, 290, 300);       // 왼쪽 그림
+		graphic(GraphicKind.SHAPE, 300, 200, 530, 300);      // 오른쪽 그림 (왼쪽 캡션에 10pt 걸침)
+		Caption left = caption(72, 305, 310, "12");
+		caption(320, 305, 540, "13");
+
+		assertEquals(293, find(left).orElseThrow().x1(), 0.5);
 	}
 }
