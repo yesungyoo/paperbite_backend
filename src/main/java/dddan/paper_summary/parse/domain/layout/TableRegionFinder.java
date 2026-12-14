@@ -119,7 +119,14 @@ public final class TableRegionFinder {
 		BodyLinePositions body) {
 		Optional<Box> simple = findSimple(page, caption, preferred, body);
 		if (simple.isPresent()) return simple.map(b -> new CompositeRegion(b, List.of()));
-		return findComposite(page, caption);
+		Optional<CompositeRegion> composite = findComposite(page, caption);
+		if (composite.isPresent()) return composite;
+		// 마지막 대체 경로: 문서의 주된 방향에서 열린 세로 구분선 표만 복구한다.
+		CaptionScene scene = preferred == Side.ABOVE ? CaptionScene.above(page, caption) : CaptionScene.below(page, caption);
+		return OpenGridRecovery.find(scene).map(b -> {
+			log.debug("[TABLE-OPEN-GRID-RESULT] caption={} side={} region={}", caption.name(), preferred, b);
+			return new CompositeRegion(b, List.of());
+		});
 	}
 
 	private static Optional<Box> findSimple(PageLayout page, Caption caption, Side preferred, BodyLinePositions body) {
@@ -135,6 +142,7 @@ public final class TableRegionFinder {
 			Box base = chain(scene, seed, page, caption, body);
 			Box result = expandTowardCaption(scene, base);
 			if (scene == first) result = recoverSingleRuleRows(scene, seed, result);
+			result = TrailingRowRecovery.extend(scene, result, body);
 			log.debug("[TABLE-RESULT] caption={} side={} region={}", caption.name(), side(scene), result);
 			return Optional.of(result);
 		}
@@ -165,6 +173,7 @@ public final class TableRegionFinder {
 				continue;
 			}
 			result = expandTowardCaption(scene, result);
+			result = TrailingRowRecovery.extend(scene, result, body);
 			log.debug("[TABLE-FALLBACK-RESULT] caption={} side={} region={}", caption.name(), side(scene), result);
 			return Optional.of(result);
 		}
