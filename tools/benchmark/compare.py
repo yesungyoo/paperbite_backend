@@ -7,6 +7,7 @@ import sys
 
 from common import RUNS_DIR, read_json
 from scoring import KINDS, SECTIONS, fmt_ratio
+from verdicts import VERDICT_KO
 
 KIND_KO = {"tables": "표", "figures": "그림", "sections": "섹션"}
 
@@ -49,10 +50,16 @@ def main():
                   f"{x['fp']} → {y['fp']} | {fmt_ratio(y['precision'])}{delta_pct(x['precision'], y['precision'])} | "
                   f"{fmt_ratio(y['recall'])}{delta_pct(x['recall'], y['recall'])} | "
                   f"{fmt_ratio(y['count_error'])}{delta_pct(x['count_error'], y['count_error'])} |")
+        for kind in sorted(sa.get("region", {}).keys() & sb.get("region", {}).keys()):
+            x, y = sa["region"][kind], sb["region"][kind]
+            pending = f", 판정 필요 {y['pending']}" if y["pending"] else ""
+            print(f"| {split} | {KIND_KO[kind]} 영역 | 정상 {x['CORRECT']}/{x['gt']} → {y['CORRECT']}/{y['gt']}{pending} | | | "
+                  f"성공률 {fmt_ratio(y['success_rate'])}{delta_pct(x['success_rate'], y['success_rate'])} | |")
 
     pa = {p["arxiv_id"]: p for p in a["papers"] if p["status"] == "ok"}
     pb = {p["arxiv_id"]: p for p in b["papers"] if p["status"] == "ok"}
     gained, lost, new_fp, fixed_fp, gt_changed = [], [], [], [], []
+    region_better, region_worse, region_pending = [], [], []
     for aid in sorted(pa.keys() & pb.keys()):
         x, y = pa[aid], pb[aid]
         both_sections = "tp" in x.get(SECTIONS, {}) and "tp" in y.get(SECTIONS, {})
@@ -68,6 +75,19 @@ def main():
             new_fp += [f"{y['name']}: {label}{c or 'null'}({r})" for c, r in sorted(fy - fx, key=str)]
             fixed_fp += [f"{y['name']}: {label}{c or 'null'}({r})" for c, r in sorted(fx - fy, key=str)]
 
+        # 영역 판정: 같은 캡션의 판정이 어떻게 바뀌었나 (이미지가 바뀌어 아직 판정 안 된 것은 따로)
+        for kind in x.get("region", {}).keys() & y.get("region", {}).keys():
+            vx = {i["caption"]: i["verdict"] for i in x["region"][kind]["items"]}
+            for i in y["region"][kind]["items"]:
+                before, after = vx.get(i["caption"]), i["verdict"]
+                name = f"{y['name']}: {i['caption']}"
+                if after is None:
+                    if before is not None:   # 판정했던 그림인데 이미지가 바뀜
+                        region_pending.append(f"{name} (전: {VERDICT_KO[before]})")
+                elif before != after and before is not None:
+                    change = f"{name} {VERDICT_KO[before]} → {VERDICT_KO[after]}"
+                    (region_better if after == "CORRECT" else region_worse).append(change)
+
     def section(title, items):
         print(f"\n## {title} ({len(items)})")
         for item in items:
@@ -77,12 +97,16 @@ def main():
     section("새로 놓친 것 (회귀)", lost)
     section("새 오탐", new_fp)
     section("사라진 오탐", fixed_fp)
+    if region_better or region_worse or region_pending:
+        section("영역이 좋아진 것", region_better)
+        section("영역이 나빠진 것 (회귀)", region_worse)
+        section("이미지가 바뀌어 판정 필요", region_pending)
     if gt_changed:
         section("정답이 바뀐 논문 (비교 주의)", gt_changed)
     only = sorted((pa.keys() ^ pb.keys()))
     if only:
         print(f"\n한쪽에만 있는 논문: {' '.join(only)}")
-    if lost:
+    if lost or region_worse:
         sys.exit(2)   # 회귀가 있으면 0이 아닌 종료 코드
 
 

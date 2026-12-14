@@ -2,11 +2,14 @@
 import base64
 import html
 import io
+import json
 from pathlib import Path
 
 from PIL import Image
 
+from common import safe_id
 from scoring import KINDS, SECTIONS, fmt_ratio
+from verdicts import VERDICT_KO, VERDICTS
 
 KIND_KO = {"tables": "표", "figures": "그림", "sections": "섹션"}
 
@@ -66,7 +69,7 @@ def write_markdown(summary: dict, path: Path) -> None:
              f"- 서버: {summary['server_url']}",
              f"- 대상: {len(summary['papers'])}편 "
              f"(채점 {sum(p['status'] == 'ok' for p in summary['papers'])}편)",
-             "- 짝짓기: caption 이름 기준. 영역이 틀린 경우는 아래 의심 목록과 review.html로 확인",
+             "- 짝짓기: caption 이름 기준. 영역이 맞았는지는 아래 영역 판정(사람 판정)으로 확인",
              "- 섹션: 번호와 제목 기준 (두 줄 제목이 잘린 경우는 앞부분이 같으면 정탐)", ""]
 
     lines += ["## split별 합계", "",
@@ -81,6 +84,31 @@ def write_markdown(summary: dict, path: Path) -> None:
                          f"{fmt_ratio(s['precision'])} | {fmt_ratio(s['recall'])} | "
                          f"{fmt_ratio(s['count_error'])} | {agg['papers']} | {agg['elapsed_sec']} |")
     lines.append("")
+
+    region_rows = [(split, kind, g) for split, agg in summary["splits"].items()
+                   for kind, g in agg.get("region", {}).items()]
+    if region_rows:
+        lines += ["## 영역 판정", "",
+                  "이름으로 맞힌 이미지를 사람이 보고 판정한 결과. 영역 성공률 = 정상 / 정답 수 (놓친 것 포함)", "",
+                  "| split | 종류 | 정상/정답 | 영역 성공률 | " + " | ".join(VERDICT_KO[v] for v in VERDICTS[1:])
+                  + " | 판정 필요 | 중복 이미지 |",
+                  "|---|---|---|---|" + "---|" * (len(VERDICTS) - 1) + "---|---|"]
+        for split, kind, g in region_rows:
+            lines.append(f"| {split} | {KIND_KO[kind]} | {g['CORRECT']}/{g['gt']} | {fmt_ratio(g['success_rate'])} | "
+                         + " | ".join(str(g[v]) for v in VERDICTS[1:]) + f" | {g['pending']} | {g['duplicate']} |")
+        bad = []
+        for p in summary["papers"]:
+            for kind, g in p.get("region", {}).items():
+                for i in g["items"]:
+                    if i["verdict"] not in (None, "CORRECT"):
+                        bad.append(f"- {p['name']} {i['caption']}: {VERDICT_KO[i['verdict']]}")
+        pending = sum(g["pending"] for p in summary["papers"] for g in p.get("region", {}).values())
+        if pending:
+            lines += ["", f"판정 필요 {pending}개: review.html 위쪽 '영역 판정'에서 판정 후 저장 → "
+                          "`verdicts.py import` → `run.py --rescore`"]
+        if bad:
+            lines += ["", "정상이 아닌 영역:", "", *bad]
+        lines.append("")
 
     ec = summary.get("expected_check")
     if ec:
@@ -192,8 +220,237 @@ def _card(src: str | None, title: str, sub: str) -> str:
             f'<br><span>{html.escape(sub)}</span></figcaption></figure>')
 
 
+def _save_jpeg(img: Image.Image, path: Path, max_px: int, gray: bool = False) -> None:
+    img = img.convert("L" if gray else "RGB")
+    img.thumbnail((max_px, max_px))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, format="JPEG", quality=80)
+
+
+def _judge_section(summary: dict, out_dir: Path, storage_dir: Path, pdf_dir_fn, hcfg: dict) -> tuple[str, dict]:
+    """영역 판정 화면: (HTML, 페이지 썸네일 {키: 상대 경로})
+
+    이름으로 맞힌 이미지마다 카드 하나. 이미지를 누르면 정답 쪽 페이지(빨간 상자 = 캡션 위치)를 보여준다.
+    이미지 수가 많아 HTML에 넣지 않고 out_dir/judge/ 에 파일로 저장한다. (review.html과 같은 폴더에 둘 것)
+    """
+    import pdfplumber
+
+    judge_dir = out_dir / "judge"
+    pages: dict[str, str] = {}
+    cards = []
+    for p in summary["papers"]:
+        if p["status"] != "ok" or not p.get("region"):
+            continue
+        entries = {(kind, e["name"]): e for kind in KINDS for e in p["gt_entries"][kind]}
+        pdf_file = pdf_dir_fn(p["arxiv_id"])
+        pdf = pdfplumber.open(pdf_file) if pdf_file.exists() else None
+        try:
+            for kind, g in p["region"].items():
+                for item in g["items"]:
+                    src = None
+                    img_path = storage_dir / (item["imagePath"] or "")
+                    if item["imagePath"] and item["hash"] and img_path.exists():
+                        name = f"{safe_id(p['arxiv_id'])}-{kind}-{item['hash'][:12]}.jpg"
+                        if not (judge_dir / name).exists():
+                            with Image.open(img_path) as im:
+                                _save_jpeg(im, judge_dir / name, hcfg["judge_max_px"])
+                        src = f"judge/{name}"
+                    entry = entries.get((kind, item["caption"]), {})
+                    page_key, box = "", ""
+                    if pdf and entry.get("page"):
+                        page_key = f"{p['arxiv_id']}#{entry['page']}"
+                        page = pdf.pages[entry["page"] - 1]
+                        if page_key not in pages:
+                            name = f"{safe_id(p['arxiv_id'])}-p{entry['page']}.jpg"
+                            if not (judge_dir / name).exists():
+                                _save_jpeg(page.to_image(resolution=hcfg["judge_page_dpi"]).original,
+                                           judge_dir / name, 10_000, gray=True)
+                            pages[page_key] = f"judge/{name}"
+                        if entry.get("bbox"):
+                            x0, top, x1, bottom = entry["bbox"]
+                            w, h = float(page.width), float(page.height)
+                            box = ",".join(f"{v:.4f}" for v in (x0 / w, top / h, (x1 - x0) / w, (bottom - top) / h))
+                    attrs = {
+                        "data-aid": p["arxiv_id"], "data-kind": kind, "data-caption": item["caption"],
+                        "data-hash": item["hash"] or "", "data-verdict": item["verdict"] or "",
+                        "data-page": page_key, "data-box": box,
+                    }
+                    attr_text = " ".join(f'{k}="{html.escape(v)}"' for k, v in attrs.items())
+                    body = (f'<img src="{src}" loading="lazy" title="누르면 페이지 보기">' if src
+                            else '<div class="noimg">이미지 없음 (판정 불가)</div>')
+                    dup = '<span class="dup">다른 캡션과 같은 이미지</span>' if item["duplicate"] else ""
+                    buttons = "".join(f'<button data-v="{v}">{n} {VERDICT_KO[v]}</button>'
+                                      for n, v in enumerate(VERDICTS, 1)) if src else ""
+                    cards.append(f'<div class="card" {attr_text}>{body}<div class="meta"><b>{html.escape(p["name"])} '
+                                 f'{html.escape(item["caption"])}</b> <small>p.{entry.get("page", "?")}</small>{dup}'
+                                 f'<div class="btns">{buttons}</div></div></div>')
+        finally:
+            if pdf:
+                pdf.close()
+    if not cards:
+        return "", pages
+    toolbar = ('<div class="toolbar"><b>영역 판정</b> <span id="progress"></span> '
+               '<button data-filter="pending" class="on">판정 필요</button>'
+               '<button data-filter="bad">정상 아님</button><button data-filter="all">전체</button> '
+               '<button id="save">판정 저장</button>'
+               '<span class="hint">카드 선택 후 1~4 키로 판정 (다음 카드로 이동), J/K 이동, 이미지 클릭 = 페이지</span></div>')
+    return f'<section id="judge">{toolbar}<div class="jgrid">{"".join(cards)}</div></section>', pages
+
+
+JUDGE_STYLE = """
+#judge{margin-bottom:40px}
+.toolbar{position:sticky;top:0;z-index:5;background:#fafafa;padding:10px 0;border-bottom:1px solid #ddd;
+  display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.toolbar button{padding:4px 10px;border:1px solid #bbb;background:#fff;border-radius:4px;cursor:pointer}
+.toolbar button.on{background:#333;color:#fff}
+#save{background:#1d6b2f!important;color:#fff;border-color:#1d6b2f!important}
+.hint{color:#888;font-size:12px}
+.jgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin-top:12px}
+.card{background:#fff;border:2px solid #e2e2e2;border-radius:6px;padding:8px}
+.card.sel{border-color:#2b6cb0;box-shadow:0 0 0 2px #bfd7f2}
+.card img{width:100%;height:auto;display:block;border:1px solid #f0f0f0;cursor:zoom-in;background:#fff}
+.card .meta{font-size:12px;margin-top:6px}
+.card .dup{display:inline-block;margin-left:6px;color:#b33}
+.btns{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
+.btns button{font-size:12px;padding:3px 6px;border:1px solid #ccc;background:#f7f7f7;border-radius:3px;cursor:pointer}
+.btns button.on[data-v=CORRECT]{background:#1d6b2f;color:#fff}
+.btns button.on[data-v=PARTIAL]{background:#b7791f;color:#fff}
+.btns button.on[data-v=OVER_CROP]{background:#c05621;color:#fff}
+.btns button.on[data-v=WRONG_REGION]{background:#c53030;color:#fff}
+.card.hide{display:none}
+#modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:10;align-items:center;justify-content:center}
+#modal .wrap{position:relative;max-height:94vh}
+#modal img{max-height:94vh;max-width:94vw;display:block;background:#fff}
+#modal .box{position:absolute;border:3px solid #e00;background:rgba(255,0,0,.12)}
+"""
+
+JUDGE_SCRIPT = """
+const TAG = document.body.dataset.tag;
+const STORE = 'paperbite-verdicts:' + TAG;
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch (e) { saved = {}; }
+const cards = [...document.querySelectorAll('#judge .card')];
+const keyOf = c => [c.dataset.aid, c.dataset.kind, c.dataset.caption, c.dataset.hash].join('|');
+let filter = 'pending';
+let selected = null;
+
+function verdictOf(c) { return saved[keyOf(c)] || c.dataset.verdict || ''; }
+
+function paint(c) {
+  const v = verdictOf(c);
+  c.querySelectorAll('.btns button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+}
+
+function visible(c) {
+  const v = verdictOf(c);
+  if (filter === 'pending') return !v && c.dataset.hash;
+  if (filter === 'bad') return v && v !== 'CORRECT';
+  return true;
+}
+
+function refresh(keepPending) {
+  cards.forEach(c => {
+    paint(c);
+    // 방금 판정한 카드는 '판정 필요' 보기에서 바로 사라지지 않게 둔다
+    if (!(keepPending && c === selected)) c.classList.toggle('hide', !visible(c));
+  });
+  const judgeable = cards.filter(c => c.dataset.hash);
+  const done = judgeable.filter(c => verdictOf(c)).length;
+  document.getElementById('progress').textContent = `판정 ${done}/${judgeable.length}`;
+}
+
+function select(c) {
+  if (selected) selected.classList.remove('sel');
+  selected = c;
+  if (c) { c.classList.add('sel'); c.scrollIntoView({block: 'nearest'}); }
+}
+
+function shown() { return cards.filter(c => !c.classList.contains('hide')); }
+
+function move(step) {
+  const list = shown();
+  if (!list.length) return;
+  const i = list.indexOf(selected);
+  select(list[Math.min(list.length - 1, Math.max(0, (i < 0 ? -1 : i) + step))]);
+}
+
+function judge(c, v) {
+  saved[keyOf(c)] = v;
+  try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch (e) {}
+  const list = shown();
+  const next = list[list.indexOf(c) + 1];
+  refresh(true);
+  if (filter === 'pending') { c.classList.add('hide'); }
+  select(next && !next.classList.contains('hide') ? next : shown()[0] || null);
+}
+
+cards.forEach(c => {
+  c.addEventListener('click', e => {
+    select(c);
+    const b = e.target.closest('button[data-v]');
+    if (b) judge(c, b.dataset.v);
+  });
+  const img = c.querySelector('img');
+  if (img) img.addEventListener('click', e => { e.stopPropagation(); select(c); showPage(c); });
+});
+
+document.querySelectorAll('.toolbar button[data-filter]').forEach(b => b.addEventListener('click', () => {
+  filter = b.dataset.filter;
+  document.querySelectorAll('.toolbar button[data-filter]').forEach(x => x.classList.toggle('on', x === b));
+  refresh(false);
+  select(shown()[0] || null);
+}));
+
+document.addEventListener('keydown', e => {
+  if (document.getElementById('modal').style.display === 'flex') {
+    if (e.key === 'Escape' || e.key === ' ') { closePage(); e.preventDefault(); }
+    return;
+  }
+  const order = ['CORRECT', 'PARTIAL', 'OVER_CROP', 'WRONG_REGION'];
+  if (selected && selected.dataset.hash && '1234'.includes(e.key) && e.key.length === 1) {
+    judge(selected, order[Number(e.key) - 1]);
+  } else if (e.key === 'j' || e.key === 'ArrowRight') { move(1); e.preventDefault(); }
+  else if (e.key === 'k' || e.key === 'ArrowLeft') { move(-1); e.preventDefault(); }
+  else if (e.key === ' ' && selected) { showPage(selected); e.preventDefault(); }
+});
+
+function showPage(c) {
+  const src = PAGES[c.dataset.page];
+  if (!src) return;
+  const modal = document.getElementById('modal');
+  modal.querySelector('img').src = src;
+  const box = modal.querySelector('.box');
+  const b = (c.dataset.box || '').split(',').map(Number);
+  box.style.display = b.length === 4 ? 'block' : 'none';
+  if (b.length === 4) {
+    box.style.left = b[0] * 100 + '%'; box.style.top = b[1] * 100 + '%';
+    box.style.width = b[2] * 100 + '%'; box.style.height = b[3] * 100 + '%';
+  }
+  modal.style.display = 'flex';
+}
+function closePage() { document.getElementById('modal').style.display = 'none'; }
+document.getElementById('modal').addEventListener('click', closePage);
+
+document.getElementById('save').addEventListener('click', () => {
+  const items = cards.filter(c => c.dataset.hash && verdictOf(c)).map(c => ({
+    arxiv_id: c.dataset.aid, kind: c.dataset.kind, caption: c.dataset.caption,
+    hash: c.dataset.hash, verdict: verdictOf(c)}));
+  const blob = new Blob([JSON.stringify({tag: TAG, items}, null, 2)], {type: 'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `verdicts-${TAG}.json`;
+  a.click();
+});
+
+refresh(false);
+select(shown()[0] || null);
+"""
+
+
 def write_html(summary: dict, path: Path, storage_dir: Path, pdf_dir_fn, hcfg: dict) -> None:
     import pdfplumber   # 페이지 렌더링
+
+    judge_html, judge_pages = _judge_section(summary, path.parent, storage_dir, pdf_dir_fn, hcfg)
 
     known = {(k["arxiv_id"], k["kind"], k["caption"])
              for k in (summary.get("expected_check") or {}).get("known_wrong_region", [])}
@@ -251,6 +508,10 @@ def write_html(summary: dict, path: Path, storage_dir: Path, pdf_dir_fn, hcfg: d
         sections.append("".join(parts))
 
     body = "".join(sections) or "<p>볼 항목 없음</p>"
+    judge_script = ""
+    if judge_html:
+        judge_script = (f"<div id='modal'><div class='wrap'><img><div class='box'></div></div></div>"
+                        f"<script>const PAGES = {json.dumps(judge_pages)};\n{JUDGE_SCRIPT}</script>")
     doc = f"""<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><title>review {html.escape(summary['tag'])}</title>
 <style>
@@ -262,10 +523,14 @@ figure{{margin:0;background:#fff;border:1px solid #e2e2e2;border-radius:6px;padd
 figure img{{width:100%;height:auto;display:block;border:1px solid #f0f0f0}}
 figcaption{{font-size:12px;margin-top:6px}} figcaption span{{color:#b33}}
 .noimg{{height:80px;display:flex;align-items:center;justify-content:center;color:#aaa;background:#f4f4f4}}
-</style></head><body>
+{JUDGE_STYLE}
+</style></head><body data-tag="{html.escape(summary['tag'])}">
 <h1>표·그림 추출 확인: {html.escape(summary['tag'])}</h1>
+{judge_html}
+<h2>놓친 것·오탐·의심</h2>
 <p>놓친 캡션은 정답 페이지(빨간 상자 = 캡션 위치), 오탐·의심은 서버가 잘라낸 이미지.</p>
 {body}
+{judge_script}
 </body></html>
 """
     path.write_text(doc, encoding="utf-8", newline="\n")
